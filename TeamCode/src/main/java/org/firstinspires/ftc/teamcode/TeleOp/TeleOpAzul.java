@@ -53,7 +53,7 @@ public class TeleOpAzul extends LinearOpMode {
 
  public static double TARGET_B_X = 72.0;
  public static double TARGET_B_Y = 72.0;
-
+//oo
  // Abaixo de 70 = A
  // 70 ou acima = B
  public static double TARGET_SIDE_SWITCH_Y = 70.0;
