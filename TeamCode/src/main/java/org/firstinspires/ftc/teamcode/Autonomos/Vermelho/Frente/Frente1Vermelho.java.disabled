@@ -1,0 +1,186 @@
+package org.firstinspires.ftc.teamcode.Autonomos.Vermelho.Frente;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.*;
+import com.pedropathing.paths.PathChain;
+import com.qualcomm.robotcore.eventloop.opmode.*;
+import com.qualcomm.robotcore.hardware.*;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
+import org.firstinspires.ftc.teamcode.Launcher.LauncherPerto;
+
+import com.pedropathing.util.Timer;
+
+@Autonomous(name = "Frente1Vermelho", group = "AliançaVermelha")
+public class Frente1Vermelho extends OpMode {
+
+    private Follower follower;
+    private Paths paths;
+    private Timer pathTimer;
+
+    private DcMotorEx shooter, shooter2, mordomo;
+    private DcMotor intake;
+    private Servo angulo;
+
+    private LauncherPerto launcherPerto;
+
+    private int pathState = 0;
+    private boolean pathStarted = false;
+
+    // ===============================
+    // INIT
+    // ===============================
+    @Override
+    public void init() {
+
+        pathTimer = new Timer();
+
+        follower = Constants.createFollower(hardwareMap);
+        follower.setStartingPose(new Pose(121, 126, Math.toRadians(36)));
+
+        paths = new Paths(follower);
+
+        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+        shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
+        intake = hardwareMap.get(DcMotor.class, "intake");
+        mordomo = hardwareMap.get(DcMotorEx.class, "mordomo");
+        angulo = hardwareMap.get(Servo.class, "angulo");
+
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        intake.setDirection(DcMotorSimple.Direction.FORWARD);
+        mordomo.setDirection(DcMotorSimple.Direction.REVERSE);
+
+        launcherPerto = new LauncherPerto(
+                shooter, shooter2, intake, mordomo, angulo,
+                970, 20, 1, 0.5, 0);
+    }
+
+    @Override
+    public void start() {
+        pathState = 0;
+        pathStarted = false;
+    }
+
+    // ===============================
+    // LOOP
+    // ===============================
+    @Override
+    public void loop() {
+
+        auto();
+
+        follower.update();
+
+        telemetry.addData("State", pathState);
+        telemetry.addData("Busy", follower.isBusy());
+        telemetry.addData("X", follower.getPose().getX());
+        telemetry.addData("Y", follower.getPose().getY());
+        telemetry.update();
+    }
+
+    // ===============================
+    // AUTO STATE MACHINE
+    // ===============================
+    private void auto() {
+
+        switch (pathState) {
+
+            case 0:
+                follower.followPath(paths.Path1);
+                setPathState(1);
+                break;
+
+            case 1:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(1);
+                        mordomo.setPower(0.25);
+                        follower.followPath(paths.Path2);
+                        setPathState(2);
+                    }
+                }
+                break;
+
+            case 2:
+                if (!follower.isBusy()) {
+                    if (pathTimer.getElapsedTimeSeconds() >= 1) {
+                        intake.setPower(0);
+                        mordomo.setPower(0);
+                        follower.followPath(paths.Path3);
+                        setPathState(3);
+                    }
+                }
+                break;
+
+            case 3:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(0);
+                        mordomo.setPower(0);
+                        follower.followPath(paths.Path4);
+                        setPathState(4);
+                    }
+                }
+                break;
+
+            case 4:
+                if (!follower.isBusy()) {
+                    setPathState(-1);
+                }
+                break;
+        }
+    }
+
+    public void setPathState(int pState) {
+        pathState = pState;
+        pathTimer.resetTimer();
+    }
+
+    // ===============================
+    // CLASSE PATHS (CORRETA E DENTRO DA CLASSE)
+    // ===============================
+    public static class Paths {
+
+        public PathChain Path1, Path2, Path3, Path4, Path5,
+                Path6;
+
+        public Paths(Follower follower) {
+
+            Path1 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(121, 126, Math.toRadians(36)),
+                            new Pose(103, 101, Math.toRadians(45))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(36), Math.toRadians(45)).build();
+
+            Path2 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(103, 101, Math.toRadians(45)),
+                            new Pose(81, 84, Math.toRadians(30)),
+                            new Pose(127, 84, Math.toRadians(0))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(45), Math.toRadians(0)).build();
+
+            Path3 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(127, 84, Math.toRadians(0)),
+                            new Pose(103, 101, Math.toRadians(43))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(43)).build();
+
+            Path4 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(103, 101, Math.toRadians(43)),
+                            new Pose(123, 84, Math.toRadians(0))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(43), Math.toRadians(0)).build();
+        }
+    }
+}

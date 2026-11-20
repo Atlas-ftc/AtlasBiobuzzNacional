@@ -1,0 +1,132 @@
+package org.firstinspires.ftc.teamcode.TeleOp;
+
+import android.util.Size;
+
+import org.firstinspires.ftc.teamcode.Launcher.LauncherLonge;
+import org.firstinspires.ftc.teamcode.Launcher.LauncherPerto;
+import org.firstinspires.ftc.vision.VisionPortal;
+import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
+import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.Pose;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+
+// ====== DASHBOARD ======
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.canvas.Canvas;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+
+@TeleOp(name = "CodigoDrivetrain", group = "TeleOp")
+public class CodigoDrivetrain extends LinearOpMode {
+
+    public static double vel_intake = 0.3;
+
+
+    DcMotorEx LeftBack;
+    DcMotorEx LeftFront;
+    DcMotorEx RightFront;
+    DcMotorEx RightBack;
+    private GoBildaPinpointDriver pinpoint;
+
+    public double correction = 0;
+    public double currentAngle = 0;
+
+    public static double kP = 0.039;
+    public static double kI = 0.000000;
+    public static double kD = 0.003;
+    private double integralSum = 0;
+    private double previousError = 0;
+    private long lastTime = System.currentTimeMillis();
+    private double deadZone = 0; // graus
+    private double targetAngle = 0;
+    private boolean autoAlign = false;
+    @Override
+    public void runOpMode () {
+        LeftBack = hardwareMap.get(DcMotorEx.class, "inferiorEsquerdo");
+        LeftFront = hardwareMap.get(DcMotorEx.class, "superiorEsquerdo");
+        RightFront = hardwareMap.get(DcMotorEx.class, "superiorDireito");
+        RightBack = hardwareMap.get(DcMotorEx.class, "inferiorDireito");
+        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+        pinpoint.update();
+        targetAngle = 0;
+
+
+        waitForStart();
+
+        targetAngle = getHeading();
+
+        while (opModeIsActive()) {
+            RightBack.setDirection(DcMotorSimple.Direction.REVERSE);
+
+         double y = -gamepad1.left_stick_y;
+         double x = gamepad1.right_stick_x ;
+         double rx = gamepad1.left_stick_x;
+
+         LeftFront.setPower((y - x - rx));
+         LeftBack.setPower((y + x + rx));
+         RightFront.setPower((y + x - rx));
+         RightBack.setPower((y - x -rx));
+
+
+            double currentAngle = getHeading();
+
+            // Atualiza alvo quando há rotação manual
+            if (Math.abs(rx) > 0.05) {
+                targetAngle = currentAngle;
+            }
+
+            // Calcular erro de ângulo
+            double error = normalizeAngle(targetAngle - currentAngle);
+
+            // Calcular PID
+            long currentTime = System.currentTimeMillis();
+            double deltaTime = (currentTime - lastTime) / 1000.0;
+            double derivative = (error - previousError) / deltaTime;
+            correction = 0;
+
+            if (Math.abs(error) > deadZone) {
+                integralSum += error * deltaTime;
+                integralSum = Math.max(-100, Math.min(100, integralSum));
+            } else {
+                integralSum = 0;
+            }
+
+            if (!autoAlign) {
+                correction = (kP * error) + (kI * integralSum) + (kD * derivative);
+            }
+            correction = Math.max(-0.8, Math.min(0.8, correction));
+
+            previousError = error;
+            lastTime = currentTime;
+
+            // Movimento field-Centric
+            double headingRad = Math.toRadians(currentAngle);
+            double rotX = x * Math.cos(-headingRad) - y * Math.sin(-headingRad);
+            double rotY = x * Math.sin(-headingRad) + y * Math.cos(-headingRad);
+
+            // Denominador evita divisão por 0
+            double denominator = Math.max(Math.abs(rotY) + Math.abs(rotX) + Math.abs(rx) + Math.abs(correction), 1);
+
+
+        }
+        }
+    private double getHeading() {
+        return Math.toDegrees(pinpoint.getHeading(AngleUnit.RADIANS));
+    }
+
+    private double normalizeAngle(double angle) {
+        while (angle > 180) angle -= 360;
+        while (angle < -180) angle += 360;
+        return angle;
+    }
+    }

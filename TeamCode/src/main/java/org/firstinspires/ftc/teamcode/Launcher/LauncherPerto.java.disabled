@@ -1,0 +1,161 @@
+package org.firstinspires.ftc.teamcode.Launcher;
+
+import static org.firstinspires.ftc.teamcode.pedroPathing.Tuning.follower;
+
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.acmerobotics.dashboard.config.Config;
+
+@Config
+public class LauncherPerto {
+
+    // Motores
+    private DcMotorEx shooter, shooter2, mordomo;
+    private DcMotor intake;
+    private Servo angulo;
+
+    // Controle interno
+    private int disparosFeitos = 0;
+    private boolean disparando = false;
+    private boolean shooterLigado = false;
+    private boolean prontoParaDisparo = false;
+
+    // Timers
+    private ElapsedTime disparoTimer = new ElapsedTime();
+
+    // Configurações principais
+    private double VELOCIDADE_ALVO;
+    private final double TOLERANCIA;
+    private final int NUM_DISPAROS;
+    private final double TEMPO_LIGADO;
+    private final double TEMPO_DESLIGADO;
+
+    // Controle PID
+    public static double Velocidade_Base = 40;
+    public static double kP = 0;
+    public static double kI = 0.000000;
+    public static double kD = 0.00;
+    private double erroAnterior = 0;
+    private double integral = 0;
+    private double ultimoTempo = 0;
+    public static double vel_intake = 1;
+    public static double vel_mordomo = 1;
+    public double valor_angulo = 0;
+
+    // Base velocity (velocidade mínima de rotação do shooter)
+    private double baseVelocity;
+
+    // Construtor
+    public LauncherPerto(DcMotorEx shooter, DcMotorEx shooter2, DcMotor intake, DcMotorEx mordomo, Servo angulo,
+                         double velocidadeAlvo, double tolerancia,
+                         int numDisparos, double tempoLigado, double tempoDesligado) {
+
+        this.shooter = shooter;
+        this.shooter2 = shooter2;
+        this.intake = intake;
+        this.mordomo = mordomo;
+        this.angulo = angulo;
+
+        this.VELOCIDADE_ALVO = velocidadeAlvo;
+        this.TOLERANCIA = tolerancia;
+        this.NUM_DISPAROS = numDisparos;
+        this.TEMPO_LIGADO = tempoLigado;
+        this.TEMPO_DESLIGADO = tempoDesligado;
+
+        this.baseVelocity = 1670; // 20% da velocidade alvo
+        this.ultimoTempo = System.currentTimeMillis() / 1000.0;
+    }
+
+    public void setAngulo(double angulo_alvo) {
+        valor_angulo = angulo_alvo;
+        angulo.setPosition(valor_angulo);
+    }
+
+    public void setVELOCIDADE_ALVO(double alvo) {
+        this.VELOCIDADE_ALVO = alvo;
+        // --- Ajuste automático de BASE_VELOCITY ---
+        // BASE começa levemente abaixo do alvo para evitar overshoot extremo
+        this.baseVelocity = alvo + Velocidade_Base;
+    }
+
+    /**
+     * Método principal que controla o processo de disparo.
+     * Retorna true quando todos os disparos forem concluídos.
+     */
+    public boolean executarLancamento() {
+
+        double velAtual = shooter.getVelocity();
+        double agora = System.currentTimeMillis() / 1000.0;
+        double dt = agora - ultimoTempo;
+        if (dt <= 0) dt = 0.01;
+
+        // ===== Controle PID da velocidade =====
+        double erro = VELOCIDADE_ALVO - velAtual;
+        integral += erro * dt;
+        double derivativo = (erro - erroAnterior) / dt;
+
+        // PID ajusta a velocidade alvo dinâmica
+        double novaVelocidade = baseVelocity + (kP * erro) + (kI * integral) + (kD * derivativo);
+        novaVelocidade = Math.min(VELOCIDADE_ALVO, novaVelocidade);
+
+        shooter.setVelocity(novaVelocidade);
+        shooter2.setVelocity(novaVelocidade);
+
+        erroAnterior = erro;
+        ultimoTempo = agora;
+
+        // ===== Controle de lançamento =====
+        boolean dentroDaFaixa = Math.abs(velAtual - VELOCIDADE_ALVO) <= TOLERANCIA;
+
+        if (!shooterLigado) {
+            shooter.setVelocity(baseVelocity);
+            shooter2.setVelocity(baseVelocity);
+            shooterLigado = true;
+        }
+
+        if (disparando) {
+            double tempo = disparoTimer.seconds();
+            if (tempo < TEMPO_LIGADO) {
+                intake.setPower(vel_intake);
+                mordomo.setPower(vel_mordomo);
+            } else {
+                // Desliga após tempo de lançamento
+                intake.setPower(0.0);
+                mordomo.setPower(0.0);
+                disparando = false;
+                disparoTimer.reset();
+            }
+        } else if (disparosFeitos < NUM_DISPAROS) {
+            double tempo = disparoTimer.seconds();
+            if (tempo >= TEMPO_DESLIGADO && dentroDaFaixa) {
+                disparando = true;
+                disparosFeitos++;
+                disparoTimer.reset();
+            }
+        } else {
+            parar();
+            return true; // terminou
+        }
+
+        return false; // ainda executando
+    }
+
+    /**
+     * Reinicia todos os estados e desliga motores.
+     */
+    public void parar() {
+        shooter.setPower(0.0);
+        shooter2.setPower(0.0);
+        intake.setPower(0.0);
+        mordomo.setPower(0.0);
+        shooterLigado = false;
+        disparando = false;
+        disparosFeitos = 0;
+        integral = 0;
+        erroAnterior = 0;
+
+
+    }
+}

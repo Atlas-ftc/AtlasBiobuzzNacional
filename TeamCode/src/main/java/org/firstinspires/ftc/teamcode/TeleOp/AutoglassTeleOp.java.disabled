@@ -1,0 +1,659 @@
+package org.firstinspires.ftc.teamcode.TeleOp;
+
+// ====== VISÃO ======
+import android.util.Size;
+
+import org.firstinspires.ftc.teamcode.Launcher.LauncherLonge;
+import org.firstinspires.ftc.teamcode.Launcher.LauncherPerto;
+import org.firstinspires.ftc.vision.VisionPortal;
+import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
+import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.Pose;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+
+// ====== DASHBOARD ======
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.canvas.Canvas;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+
+@Config
+@TeleOp(name = "AutoglassTeleop", group = "TeleOp")
+public class AutoglassTeleOp extends LinearOpMode {
+
+    public double velocidadeAlvoTele = 0;
+    private DcMotorEx fl, fr, bl, br;
+    private GoBildaPinpointDriver pinpoint;
+
+    public double distancia = 0;
+    public double rx = 0;
+
+    // --- Lançador e auxiliares ---
+    private DcMotorEx shooter, shooter2, intake, mordomo;
+
+    public double currentAngle = 0;
+    public boolean resetar_angulo = false;
+    public boolean mudar_angulo = false;
+    public double valorAnguloServo = 0;
+
+    // ============ PID CAMERA → TORRETA ============
+    public static double vel_intake = 1;
+    public static double vel_mordomo = 0.25;
+    public static double valor_angulo = 0;
+    public double correction = 0;
+    private double targetAngle = 0;
+    double correctionTag = 0;
+    public static double shooter_longe = 1520;
+    public static double shooter_perto = 1450;
+    public boolean roboParado = false;
+    boolean reset_angulo = true;
+
+    // PID
+    public static double kP = 0.039;
+    public static double kI = 0.000000;
+    public static double kD = 0.003;
+    private double integralSum = 0;
+    private double previousError = 0;
+    private long lastTime = System.currentTimeMillis();
+    private double deadZone = 0; // graus
+    private LauncherLonge launcherLonge;
+    private LauncherPerto launcherPerto;
+    private boolean lancando = false; // indica se está fazendo os 3 disparos
+    private boolean usandoPerto = false;
+    private double integralTag = 0;
+    private double erroAnteriorTag = 0;
+    public static double deadZoneTag = 0;
+    public static double tempo_ligado = 1;
+    // PID da câmera
+    public static double kP_tag = 0.015;
+    public static double kI_tag = 0.0;
+    public static double kD_tag = 0.00002;
+
+    private boolean autoAlign = false;
+
+    // câmera
+    // --- AprilTag ---
+    private VisionPortal visionPortal;
+    private AprilTagProcessor tagProcessor;
+
+    private double erroX_cam = 0;
+    public double anguloServo = 0;
+
+    private final int TAG_ALVO = 20;   // Azul
+
+    public double fx = 889.637;
+    public double fy = 889.637;
+    public double cx = 518.822;
+    public double cy = 371.926;
+
+    double fx_novo = fx * (640 / 960);
+    double fy_novo = fy * (480 / 720);
+    double cx_novo = cx * (640 / 960);
+    double cy_novo = cy * (480 / 720);
+
+    // Dashboard
+    private FtcDashboard dashboard = FtcDashboard.getInstance();
+
+    @Override
+    public void runOpMode() {
+        telemetry.addData("Carregamento:", "Em processo...");
+        telemetry.update();
+
+        fl = hardwareMap.get(DcMotorEx.class, "superiorEsquerdo");
+        fr = hardwareMap.get(DcMotorEx.class, "superiorDireito");
+        bl = hardwareMap.get(DcMotorEx.class, "inferiorEsquerdo");
+        br = hardwareMap.get(DcMotorEx.class, "inferiorDireito");
+        Servo angulo = hardwareMap.get(Servo.class, "angulo");
+
+        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+        pinpoint.update();
+        targetAngle = 0;
+
+        fl.setDirection(DcMotorSimple.Direction.REVERSE);
+        fr.setDirection(DcMotorSimple.Direction.REVERSE);
+        bl.setDirection(DcMotorSimple.Direction.FORWARD);
+        br.setDirection(DcMotorSimple.Direction.FORWARD);
+
+        fl.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+        fr.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+        bl.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+        br.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+
+
+        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+        shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
+        intake = hardwareMap.get(DcMotorEx.class, "intake");
+        mordomo = hardwareMap.get(DcMotorEx.class, "mordomo");
+
+        mordomo.setDirection(DcMotorEx.Direction.REVERSE);
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        intake.setDirection(DcMotorSimple.Direction.FORWARD);
+        mordomo.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
+        // Launcher
+        launcherLonge = new LauncherLonge(
+                shooter, shooter2, intake, mordomo, angulo,
+                1520,
+                20,
+                1,
+                tempo_ligado,
+                0);
+
+        launcherPerto = new LauncherPerto(
+                shooter, shooter2, intake, mordomo, angulo,
+                1420,
+                20,
+                1,
+                tempo_ligado,
+                0);
+
+        initAprilTags();   // INICIA A CÂMERA E O PROCESSADOR
+
+
+        telemetry.addData("Carregamento:", "Concluído!");
+        telemetry.update();
+        /**
+         follower = Constants.createFollower(hardwareMap);
+         follower.setStartingPose(new Pose(72, 72, 180));
+         follower.update();
+         **/
+
+        waitForStart();
+
+        targetAngle = getHeading();
+
+        while (opModeIsActive()) {
+            valorAnguloServo = angulo.getPosition();
+            pinpoint.update();
+            drive();
+            proletariados();
+
+            /**
+             if (tatameAtual != ultimoTatame) {
+
+             if (tatameAtual == 1) {
+             anguloServo = 0.00;
+             launcherPerto.setVELOCIDADE_ALVO(1000);
+             velocidadeAlvoTele = 1000;
+             }
+
+             else if (tatameAtual == 2) {
+             anguloServo = 0.75;
+             launcherPerto.setVELOCIDADE_ALVO(1000);
+             velocidadeAlvoTele = 1000;
+             }
+
+             else if (tatameAtual == 3) {
+             anguloServo = 0.00;
+             launcherPerto.setVELOCIDADE_ALVO(1100);
+             velocidadeAlvoTele = 1100;
+             }
+
+             else if (tatameAtual == 4) {
+             anguloServo = 0.10;
+             launcherPerto.setVELOCIDADE_ALVO(1250);
+             velocidadeAlvoTele = 1250;
+             }
+
+             else if (tatameAtual == 5) {
+             anguloServo = 0.14;
+             launcherPerto.setVELOCIDADE_ALVO(1380);
+             velocidadeAlvoTele = 1380;
+             }
+
+             else if (tatameAtual == 6) {
+             anguloServo = 0.00;
+             launcherPerto.setVELOCIDADE_ALVO(1000);
+             velocidadeAlvoTele = 1000;
+             }
+
+             else if (tatameAtual == 7) {
+             anguloServo = 0.00;
+             launcherPerto.setVELOCIDADE_ALVO(1100);
+             velocidadeAlvoTele = 1100;
+             }
+
+             else if (tatameAtual == 8) {
+             anguloServo = 0.10;
+             launcherPerto.setVELOCIDADE_ALVO(1170);
+             velocidadeAlvoTele = 1170;
+             }
+
+             else if (tatameAtual == 9) {
+             anguloServo = 0.10;
+             launcherPerto.setVELOCIDADE_ALVO(1280);
+             velocidadeAlvoTele = 1280;
+             }
+
+             else if (tatameAtual == 10) {
+             anguloServo = 0.14;
+             launcherPerto.setVELOCIDADE_ALVO(1360);
+             velocidadeAlvoTele = 1360;
+             }
+
+             else if (tatameAtual == 11) {
+             anguloServo = 0.13;
+             launcherPerto.setVELOCIDADE_ALVO(1280);
+             velocidadeAlvoTele = 1280;
+             }
+
+             else if (tatameAtual == 12) {
+             anguloServo = 0.15;
+             launcherPerto.setVELOCIDADE_ALVO(1380);
+             velocidadeAlvoTele = 1380;
+             }
+
+             else if (tatameAtual == 13) {
+             anguloServo = 0.19;
+             launcherLonge.setVELOCIDADE_ALVO(1520);
+             velocidadeAlvoTele = 1520;
+             }
+
+             else {
+             anguloServo = 0.00;
+             tatameAtual = -1;
+             }
+
+             // Atualiza o último tatame depois de executar
+             ultimoTatame = tatameAtual;
+             }
+             **/
+
+            if (resetar_angulo) {
+                angulo.setPosition(0);
+                resetar_angulo = false;
+            }
+
+            if (mudar_angulo) {
+                angulo.setPosition(anguloServo);
+                mudar_angulo = false;
+            }
+
+            //if (gamepad1.dpad_down) {
+            //    angulo.setPosition(valor_angulo);
+            //}
+
+            if (distancia >= 33 && distancia <= 48) {
+                anguloServo = 0;
+                launcherPerto.setVELOCIDADE_ALVO(1020);
+                velocidadeAlvoTele = 1020;
+            } else if (distancia > 48 && distancia <= 69) {
+                anguloServo = 0.14;
+                launcherPerto.setVELOCIDADE_ALVO(1120);
+                velocidadeAlvoTele = 1120;
+            } else if (distancia > 69 && distancia <= 80) {
+                anguloServo = 0.17;
+                launcherLonge.setVELOCIDADE_ALVO(1230);
+                velocidadeAlvoTele = 1230;
+            } else if (distancia > 80 && distancia <= 90) {
+                anguloServo = 0.17;
+                launcherLonge.setVELOCIDADE_ALVO(1270);
+                velocidadeAlvoTele = 1270;
+            } else if (distancia > 100) {
+                anguloServo = 0.18;
+                launcherLonge.setVELOCIDADE_ALVO(1500);
+                velocidadeAlvoTele = 1500;
+            }
+        }
+    }
+
+    private void drive() {
+
+        if (reset_angulo) {
+            //py = -follower.getPose().getX() + 72;
+            //px = -follower.getPose().getY() + 72;
+            pinpoint.resetPosAndIMU();
+            pinpoint.update();
+            currentAngle = getHeading();
+            targetAngle = currentAngle;
+            sleep(250);
+            targetAngle = 0;
+            //follower.setStartingPose(new Pose(px, py, 0));
+            //follower.update();
+            sleep(300);
+            reset_angulo = false;
+        }
+
+        //follower.update();
+        //py = -follower.getPose().getX() + 72;
+        //px = -follower.getPose().getY() + 72;
+
+        if ((gamepad1.start) && roboParado) {
+            pinpoint.resetPosAndIMU();
+            pinpoint.update();
+            currentAngle = getHeading();
+            targetAngle = currentAngle;
+            sleep(250);
+            targetAngle = 0;
+            //follower.setStartingPose(new Pose(px, py, 0));
+            //follower.update();
+        }
+
+        if (gamepad1.dpad_up) {
+            pinpoint.resetPosAndIMU();
+            pinpoint.update();
+        }
+
+        if (gamepad1.left_bumper) {
+            targetAngle = 290;
+        }
+
+        autoAlign = gamepad1.right_bumper;
+
+        if (gamepad1.y) {
+            targetAngle = 0;
+        }
+        if (gamepad1.x) {
+            targetAngle = 90;
+        }
+        if (gamepad1.a) {
+            targetAngle = 180;
+        }
+        if (gamepad1.b) {
+            targetAngle = 270;
+        }
+
+        if (autoAlign) {
+            targetAngle = getHeading();   // desliga correção normal
+        }
+
+        // === CONTROLE DOS MOTORES AUXILIARES ===
+
+        double y = -gamepad1.left_stick_y;
+        double x = gamepad1.left_stick_x;
+        rx = gamepad1.right_stick_x; // * 0.8;
+
+        double currentAngle = getHeading();
+
+        // Atualiza alvo quando há rotação manual
+        if (Math.abs(rx) > 0.05) {
+            targetAngle = currentAngle;
+        }
+
+        // Calcular erro de ângulo
+        double error = normalizeAngle(targetAngle - currentAngle);
+
+        // Calcular PID
+        long currentTime = System.currentTimeMillis();
+        double deltaTime = (currentTime - lastTime) / 1000.0;
+        double derivative = (error - previousError) / deltaTime;
+        correction = 0;
+
+        if (Math.abs(error) > deadZone) {
+            integralSum += error * deltaTime;
+            integralSum = Math.max(-100, Math.min(100, integralSum));
+        } else {
+            integralSum = 0;
+        }
+
+        if (!autoAlign) {
+            correction = (kP * error) + (kI * integralSum) + (kD * derivative);
+        }
+        correction = Math.max(-0.8, Math.min(0.8, correction));
+
+        previousError = error;
+        lastTime = currentTime;
+
+        // Movimento Field-Centric
+        double headingRad = Math.toRadians(currentAngle);
+        double rotX = x * Math.cos(-headingRad) - y * Math.sin(-headingRad);
+        double rotY = x * Math.sin(-headingRad) + y * Math.cos(-headingRad);
+
+        // Denominador evita divisão por 0
+        double denominator = Math.max(Math.abs(rotY) + Math.abs(rotX) + Math.abs(rx) + Math.abs(correction), 1);
+
+        if (autoAlign) {
+
+            AprilTagDetection melhorTag = null;
+
+            // --- PROCURA SOMENTE A TAG COM O ID DESEJADO ---
+            for (AprilTagDetection tag : tagProcessor.getDetections()) {
+                if (tag.id == TAG_ALVO) {
+                    melhorTag = tag;
+                    break;
+                }
+            }
+            if (melhorTag != null) {
+
+                erroX_cam = melhorTag.ftcPose.x; // erro horizontal (°)
+                distancia = melhorTag.ftcPose.range;
+
+                double dt = 0.015;
+                integralTag += erroX_cam * dt;
+                double deriv = (erroX_cam - erroAnteriorTag) / dt;
+
+                correctionTag = kP_tag * erroX_cam + kI_tag * integralTag + kD_tag * deriv;
+
+                erroAnteriorTag = erroX_cam;
+
+                if (Math.abs(erroX_cam) < deadZoneTag) correctionTag = 0;
+
+            } else {
+                erroX_cam = 0;
+                correctionTag = 0;
+            }
+        }
+
+        // Aplicar correção fora do denominador
+        double flPower = (rotY + rotX + rx) / denominator - correction + correctionTag;
+        double frPower = (rotY - rotX - rx) / denominator + correction - correctionTag;
+        double blPower = (rotY - rotX + rx) / denominator - correction + correctionTag;
+        double brPower = (rotY + rotX - rx) / denominator + correction - correctionTag;
+
+        fl.setPower(flPower);
+        fr.setPower(frPower);
+        bl.setPower(blPower);
+        br.setPower(brPower);
+
+        // Robô está parado?
+        roboParado = (Math.abs(x) < 0.05 && Math.abs(y) < 0.05 && Math.abs(rx) < 0.05);
+        /**
+         // Está dentro do triângulo?
+         dentroArea = dentroDoTriangulo(px, py);
+
+         // Cálculo robô dentro dos tatames
+         if (DentroDoRetangulo(px, py, t1_x1, t1_y1, t1_x2, t1_y2)) {
+         tatameAtual = 1;
+         } else if (DentroDoRetangulo(px, py, t2_x1, t2_y1, t2_x2, t2_y2)) {
+         tatameAtual = 2;
+         } else if (DentroDoRetangulo(px, py, t3_x1, t3_y1, t3_x2, t3_y2)) {
+         tatameAtual = 3;
+         } else if (DentroDoRetangulo(px, py, t4_x1, t4_y1, t4_x2, t4_y2)) {
+         tatameAtual = 4;
+         } else if (DentroDoRetangulo(px, py, t5_x1, t5_y1, t5_x2, t5_y2)) {
+         tatameAtual = 5;
+         } else if (DentroDoRetangulo(px, py, t6_x1, t6_y1, t6_x2, t6_y2)) {
+         tatameAtual = 6;
+         } else if (DentroDoRetangulo(px, py, t7_x1, t7_y1, t7_x2, t7_y2)) {
+         tatameAtual = 7;
+         } else if (DentroDoRetangulo(px, py, t8_x1, t8_y1, t8_x2, t8_y2)) {
+         tatameAtual = 8;
+         } else if (DentroDoRetangulo(px, py, t9_x1, t9_y1, t9_x2, t9_y2)) {
+         tatameAtual = 9;
+         } else if (DentroDoRetangulo(px, py, t10_x1, t10_y1, t10_x2, t10_y2)) {
+         tatameAtual = 10;
+         } else if (DentroDoRetangulo(px, py, t11_x1, t11_y1, t11_x2, t11_y2)) {
+         tatameAtual = 11;
+         } else if (DentroDoRetangulo(px, py, t12_x1, t12_y1, t12_x2, t12_y2)) {
+         tatameAtual = 12;
+         } else if (DentroDoRetangulo(px, py, t13_x1, t13_y1, t13_x2, t13_y2)) {
+         tatameAtual = 13;
+         } else {
+         tatameAtual = -1;
+         }
+         **/
+
+        //telemetry.addData("FPS", visionPortal.getFps());
+        //telemetry.addData("Heading atual (°)", currentAngle);
+        //telemetry.addData("Heading alvo (°)", targetAngle);
+        telemetry.addData("Distancia", distancia);
+        telemetry.addData("AnguloServo", valorAnguloServo);
+        telemetry.addData("Erro (°)", error);
+        telemetry.addData("Correção", correction);
+        telemetry.addData("Shooter Velocidade", "%.0f", shooter.getVelocity());
+        telemetry.addData("Velocidade Alvo", "%.0f", velocidadeAlvoTele);
+        telemetry.addData("AutoAlign", autoAlign);
+        telemetry.addData("ErroX_câmera", erroX_cam);
+        telemetry.addData("CorrectionTag", correctionTag);
+        telemetry.update();
+
+        TelemetryPacket packet = new TelemetryPacket();
+        Canvas c = packet.fieldOverlay();
+
+        // --- Gráfico da velocidade do shooter ---
+        double velAtual2 = shooter2.getVelocity();
+        double velAtual1 = shooter.getVelocity();
+        double velAlvo = velocidadeAlvoTele;
+
+        // Linha horizontal vermelha = velocidade alvo
+        c.setStroke("red");
+        c.setStrokeWidth(2);
+        c.strokeLine(0, velAlvo / 4.0, 500, velAlvo / 4.0);
+
+        // Ponto azul = velocidade atual
+        c.setStroke("blue");
+        c.strokeCircle(250, velAtual1 / 4.0, 5);
+
+    }
+
+
+    private void proletariados() {
+
+        // ================================
+        // BOTÃO DE PARADA COMPLETA (DPAD LEFT)
+        // ================================
+        if (gamepad2.dpad_left) {
+            launcherLonge.parar();   // garante parada do shooter + reset dos estados
+            lancando = false;   // cancela ciclo de disparo automático
+            shooter.setPower(0);
+            shooter2.setPower(0);
+            intake.setPower(0);
+            resetar_angulo = true;
+            return;             // evita que o resto do código religue algo
+        }
+
+        // ================================
+        // SE ESTÁ NO MEIO DOS 3 DISPAROS
+        // ================================
+
+        if (lancando) {
+
+            boolean terminou;
+
+            if (usandoPerto) {
+                terminou = launcherPerto.executarLancamento();
+            } else {
+                terminou = launcherLonge.executarLancamento();
+            }
+            if (terminou) {
+
+                if (usandoPerto) {
+                    launcherPerto.parar();
+                } else {
+                    launcherLonge.parar();
+                }
+
+                resetar_angulo = true;
+                lancando = false;
+                shooter.setPower(0);
+                shooter2.setPower(0);
+                intake.setPower(0);
+            }
+
+            return;
+        }
+
+        // ================================
+        // INICIAR OS 3 DISPAROS AUTOMÁTICOS
+        // ================================
+
+        if (gamepad2.right_bumper) {
+            intake.setPower(vel_intake);
+            mordomo.setPower((vel_mordomo) - 0.05);
+        } else if (gamepad2.left_bumper) {
+            intake.setPower(-(vel_intake));
+            mordomo.setPower(-vel_mordomo);
+        } else if (gamepad2.y) {
+            mordomo.setPower(vel_mordomo);
+        } else if (gamepad2.x){
+            mordomo.setPower(-vel_mordomo);
+        } else {
+            intake.setPower(0.0);
+            mordomo.setPower(0.0);
+        }
+
+        if (gamepad2.a) {
+            mudar_angulo = true;
+            usandoPerto = (distancia < 70);
+            launcherPerto.setVELOCIDADE_ALVO(shooter_perto);
+            lancando = true;
+        }
+    }
+
+    private double getHeading() {
+        return Math.toDegrees(pinpoint.getHeading(AngleUnit.RADIANS));
+    }
+
+    private double normalizeAngle(double angle) {
+        while (angle > 180) angle -= 360;
+        while (angle < -180) angle += 360;
+        return angle;
+    }
+    /**
+     double cross(double ax, double ay, double bx, double by, double px, double py) {
+     return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+     }
+     **/
+/**
+ boolean DentroDoRetangulo(double px, double py, double x1, double y1, double x2, double y2) {
+
+ double minX = Math.min(x1, x2);
+ double maxX = Math.max(x1, x2);
+ double minY = Math.min(y1, y2);
+ double maxY = Math.max(y1, y2);
+
+ return px >= minX && px <= maxX &&
+ py >= minY && py <= maxY;
+ }
+ **/
+    /**
+     boolean dentroDoTriangulo(double px, double py) {
+     double c1 = cross(Ax, Ay, Bx, By, px, py);
+     double c2 = cross(Bx, By, Cx, Cy, px, py);
+     double c3 = cross(Cx, Cy, Ax, Ay, px, py);
+
+     boolean temNeg = (c1 < 0) || (c2 < 0) || (c3 < 0);
+     boolean temPos = (c1 > 0) || (c2 > 0) || (c3 > 0);
+
+     // Se tiver ambos os sinais → está fora
+     return !(temNeg && temPos);
+     }
+     **/
+    private void initAprilTags() {
+        tagProcessor = new AprilTagProcessor.Builder()
+                .setLensIntrinsics(fx_novo, fy_novo, cx_novo, cy_novo)
+                .build();
+
+        visionPortal = new VisionPortal.Builder()
+                .setCamera(hardwareMap.get(WebcamName.class, "camera")) //
+                .setCameraResolution(new Size(640, 480))
+                .addProcessor(tagProcessor)
+                .enableLiveView(false)
+                .build();
+
+        // STREAM PARA O DASHBOARD
+        FtcDashboard.getInstance().startCameraStream(visionPortal, 30);
+    }
+}

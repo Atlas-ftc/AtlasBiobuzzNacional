@@ -1,0 +1,266 @@
+package org.firstinspires.ftc.teamcode.Autonomos.Azul.Frente;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.*;
+import com.pedropathing.paths.PathChain;
+import com.qualcomm.robotcore.eventloop.opmode.*;
+import com.qualcomm.robotcore.hardware.*;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
+import org.firstinspires.ftc.teamcode.Launcher.LauncherPerto;
+
+import com.pedropathing.util.Timer;
+
+@Autonomous(name = "Frente2Azul", group = "AliançaAzul")
+public class Frente2Azul extends OpMode {
+
+    private Follower follower;
+    private Paths paths;
+    private Timer pathTimer;
+
+    private DcMotorEx shooter, shooter2, mordomo;
+    private DcMotor intake;
+    private Servo angulo;
+
+    private LauncherPerto launcherPerto;
+
+    private int pathState = 0;
+    private boolean pathStarted = false;
+
+    // ===============================
+    // INIT
+    // ===============================
+    @Override
+    public void init() {
+
+        pathTimer = new Timer();
+
+        follower = Constants.createFollower(hardwareMap);
+        follower.setStartingPose(new Pose(23, 126, Math.toRadians(144)));
+
+        paths = new Paths(follower);
+
+        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+        shooter2 = hardwareMap.get(DcMotorEx.class, "shooter2");
+        intake = hardwareMap.get(DcMotor.class, "intake");
+        mordomo = hardwareMap.get(DcMotorEx.class, "mordomo");
+        angulo = hardwareMap.get(Servo.class, "angulo");
+
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        intake.setDirection(DcMotorSimple.Direction.FORWARD);
+        mordomo.setDirection(DcMotorSimple.Direction.REVERSE);
+
+        launcherPerto = new LauncherPerto(
+                shooter, shooter2, intake, mordomo, angulo,
+                970, 20, 1, 0.5, 0);
+    }
+
+    @Override
+    public void start() {
+        pathState = 0;
+        pathStarted = false;
+    }
+
+    // ===============================
+    // LOOP
+    // ===============================
+    @Override
+    public void loop() {
+
+        auto();
+
+        follower.update();
+
+        telemetry.addData("State", pathState);
+        telemetry.addData("Busy", follower.isBusy());
+        telemetry.addData("X", follower.getPose().getX());
+        telemetry.addData("Y", follower.getPose().getY());
+        telemetry.update();
+    }
+
+    // ===============================
+    // AUTO STATE MACHINE
+    // ===============================
+    private void auto() {
+
+        switch (pathState) {
+
+            case 0:
+                follower.followPath(paths.Path1);
+                setPathState(1);
+                break;
+
+            case 1:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(1);
+                        mordomo.setPower(0.25);
+                        follower.followPath(paths.Path2);
+                        setPathState(2);
+                    }
+                }
+                break;
+
+            case 2:
+                if (!follower.isBusy()) {
+                    if (pathTimer.getElapsedTimeSeconds() >= 1) {
+                        intake.setPower(0);
+                        mordomo.setPower(0);
+                        follower.followPath(paths.Path3);
+                        setPathState(3);
+                    }
+                }
+                break;
+
+            case 3:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(1);
+                        mordomo.setPower(0.25);
+                        follower.followPath(paths.Path4);
+                        setPathState(4);
+                    }
+                }
+                break;
+
+            case 4:
+                if (!follower.isBusy()) {
+                    intake.setPower(0);
+                    mordomo.setPower(0);
+                    follower.followPath(paths.Path5);
+                    setPathState(5);
+                }
+                break;
+
+            case 5:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(1);
+                        mordomo.setPower(0.25);
+                        follower.followPath(paths.Path6);
+                        setPathState(6);
+                    }
+                }
+                break;
+
+            case 6:
+                if (!follower.isBusy()) {
+                    intake.setPower(1);
+                    mordomo.setPower(0.25);
+                    if (pathTimer.getElapsedTimeSeconds() > 3) {
+                        follower.followPath(paths.Path7);
+                        setPathState(7);
+                    }
+                }
+                break;
+
+            case 7:
+                if (!follower.isBusy()) {
+                    launcherPerto.setVELOCIDADE_ALVO(990);
+                    boolean terminou = launcherPerto.executarLancamento();
+                    if (terminou) {
+                        launcherPerto.parar();
+                        intake.setPower(1);
+                        mordomo.setPower(0.25);
+                        follower.followPath(paths.Path8);
+                        setPathState(8);
+                    }
+                }
+                break;
+
+            case 8:
+                if (!follower.isBusy()) {
+                    setPathState(-1);
+                }
+                break;
+        }
+    }
+
+    public void setPathState(int pState) {
+        pathState = pState;
+        pathTimer.resetTimer();
+    }
+
+    // ===============================
+    // CLASSE PATHS (CORRETA E DENTRO DA CLASSE)
+    // ===============================
+    public static class Paths {
+
+        public PathChain Path1, Path2, Path3, Path4, Path5,
+                Path6, Path7, Path8, Path9, Path10;
+
+        public Paths(Follower follower) {
+
+            Path1 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(23, 126, Math.toRadians(144)),
+                            new Pose(41, 101, Math.toRadians(135))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(144), Math.toRadians(135)).build();
+
+            Path2 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(41, 101, Math.toRadians(135)),
+                            new Pose(63, 84, Math.toRadians(150)),
+                            new Pose(17, 84, Math.toRadians(180))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(135), Math.toRadians(180)).build();
+
+            Path3 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(17, 84, Math.toRadians(180)),
+                            new Pose(41, 101, Math.toRadians(137))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(180), Math.toRadians(137)).build();
+
+            Path4 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(41, 101, Math.toRadians(137)),
+                            new Pose(63, 57, Math.toRadians(150)),
+                            new Pose(11, 57, Math.toRadians(180))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(137), Math.toRadians(180)).build();
+
+            Path5 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(11, 57, Math.toRadians(180)),
+                            new Pose(63, 101, Math.toRadians(150)),
+                            new Pose(41, 101, Math.toRadians(137))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(180), Math.toRadians(137)).build();
+
+            Path6 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(41, 101, Math.toRadians(137)),
+                            new Pose(55, 40, Math.toRadians(137)),
+                            new Pose(9, 60, Math.toRadians(138))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(137), Math.toRadians(138)).build();
+
+            Path7 = follower.pathBuilder().addPath(
+                    new BezierCurve(
+                            new Pose(9, 60, Math.toRadians(138)),
+                            new Pose(55, 39, Math.toRadians(137)),
+                            new Pose(41, 101, Math.toRadians(137))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(138), Math.toRadians(137)).build();
+
+            Path8 = follower.pathBuilder().addPath(
+                    new BezierLine(
+                            new Pose(41, 101, Math.toRadians(137)),
+                            new Pose(21, 84, Math.toRadians(180))
+                    )
+            ).setLinearHeadingInterpolation(Math.toRadians(137), Math.toRadians(180)).build();
+        }
+    }
+}
