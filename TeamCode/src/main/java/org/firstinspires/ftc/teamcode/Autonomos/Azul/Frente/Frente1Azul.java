@@ -6,7 +6,7 @@ import com.pedropathing.paths.PathChain;
 import com.qualcomm.robotcore.eventloop.opmode.*;
 import com.qualcomm.robotcore.hardware.*;
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
-import org.firstinspires.ftc.teamcode.Launcher.LauncherPerto;
+import org.firstinspires.ftc.teamcode.Mecanismos.MecanismosTimer;
 
 import com.pedropathing.util.Timer;
 
@@ -18,11 +18,10 @@ public class Frente1Azul extends OpMode {
     private Timer pathTimer;
 
     private DcMotorEx shooter, shooter2, mordomo;
-    private DcMotor intake;
+    private DcMotorEx intake;
     private Servo angulo;
 
-    private LauncherPerto launcherPerto;
-
+    private MecanismosTimer mecanismos;
     private int pathState = 0;
     private boolean pathStarted = false;
 
@@ -51,9 +50,8 @@ public class Frente1Azul extends OpMode {
         intake.setDirection(DcMotorSimple.Direction.FORWARD);
         mordomo.setDirection(DcMotorSimple.Direction.REVERSE);
 
-        launcherPerto = new LauncherPerto(
-                shooter, shooter2, intake, mordomo, angulo,
-                970, 20, 1, 0.5, 0);
+
+        mecanismos = new MecanismosTimer(intake, mordomo, shooter);
     }
 
     @Override
@@ -67,7 +65,7 @@ public class Frente1Azul extends OpMode {
     // ===============================
     @Override
     public void loop() {
-
+        mecanismos.update();
         auto();
 
         follower.update();
@@ -97,7 +95,7 @@ public class Frente1Azul extends OpMode {
                     boolean terminou = launcherPerto.executarLancamento();
                     if (terminou) {
                         launcherPerto.parar();
-                        intake.setPower(1);
+                        mecanismos.intake(1);
                         mordomo.setPower(0.25);
                         follower.followPath(paths.Path2);
                         setPathState(2);
