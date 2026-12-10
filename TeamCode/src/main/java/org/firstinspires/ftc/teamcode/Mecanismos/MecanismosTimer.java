@@ -33,6 +33,12 @@ public class MecanismosTimer {
     public static double TORRE_POWER_RETORNO = 0.35;
     public static int TORRE_TOLERANCIA = 10;
 
+    // Limites de tempo (timeouts) em segundos.
+    // Se o mecanismo não chegar no estado esperado dentro desse tempo,
+    // o código segue em frente em vez de esperar para sempre.
+    public static double TIMEOUT_VELOCIDADE_LANCAMENTO = 1.5;
+    public static double TIMEOUT_TORRE = 2.0;
+
     // ==============================
     // MOTORES E SERVOS
     // ==============================
@@ -52,6 +58,8 @@ public class MecanismosTimer {
     private final ElapsedTime intakeTimer = new ElapsedTime();
     private final ElapsedTime shooterTimer = new ElapsedTime();
     private final ElapsedTime lancamentoTimer = new ElapsedTime();
+    private final ElapsedTime esperaVelocidadeTimer = new ElapsedTime();
+    private final ElapsedTime torreTimer = new ElapsedTime();
 
     private double lancamentoDuration;
     private double intakeDuration;
@@ -73,6 +81,9 @@ public class MecanismosTimer {
 
     private boolean torreRetornando = false;
     private boolean aguardandoVelocidadeParaLancamento = false;
+
+    // Guarda qual foi o último timeout que disparou (para a telemetria)
+    private String ultimoTimeout = "nenhum";
 
     // ==============================
     // CONSTRUTORES
@@ -247,7 +258,9 @@ public class MecanismosTimer {
         lancamentoFinalizado = false;
 
         // Aguarda o shooter atingir a velocidade
+        // (no máximo TIMEOUT_VELOCIDADE_LANCAMENTO segundos)
         aguardandoVelocidadeParaLancamento = true;
+        esperaVelocidadeTimer.reset();
     }
 
     // ==============================
@@ -341,6 +354,14 @@ public class MecanismosTimer {
         torre.setPower(TORRE_POWER_RETORNO);
 
         torreRetornando = true;
+        torreTimer.reset();
+    }
+
+    // Retorna true quando o retorno da torre terminou,
+    // seja porque chegou no zero ou porque estourou o TIMEOUT_TORRE.
+    // Use este método nos autônomos para não travar esperando a torre.
+    public boolean torreFinalizada() {
+        return !torreRetornando;
     }
 
     public boolean torreNoZero() {
@@ -356,9 +377,18 @@ public class MecanismosTimer {
 
         if (!torreRetornando || torre == null) return;
 
-        if (!torre.isBusy() ||
+        boolean chegouNoZero = !torre.isBusy() ||
                 Math.abs(torre.getCurrentPosition())
-                        <= TORRE_TOLERANCIA) {
+                        <= TORRE_TOLERANCIA;
+
+        // Timeout: a torre demorou demais (ex.: presa em um cabo)
+        boolean estourouTempo = torreTimer.seconds() >= TIMEOUT_TORRE;
+
+        if (chegouNoZero || estourouTempo) {
+
+            if (!chegouNoZero) {
+                ultimoTimeout = "torre";
+            }
 
             torre.setPower(0);
 
@@ -398,10 +428,21 @@ public class MecanismosTimer {
         }
 
         // Lançamento temporizado
-        // Aguarda o shooter atingir a velocidade antes de iniciar o lançamento
+        // Aguarda o shooter atingir a velocidade antes de iniciar o lançamento.
+        // Se passar de TIMEOUT_VELOCIDADE_LANCAMENTO, lança mesmo assim:
+        // um lançamento um pouco abaixo da velocidade ainda pode pontuar,
+        // ficar parado esperando nunca pontua.
         if (lancamentoAtivo && aguardandoVelocidadeParaLancamento) {
 
-            if (shooterNaVelocidade()) {
+            boolean naVelocidade = shooterNaVelocidade();
+            boolean estourouTempo = esperaVelocidadeTimer.seconds()
+                    >= TIMEOUT_VELOCIDADE_LANCAMENTO;
+
+            if (naVelocidade || estourouTempo) {
+
+                if (!naVelocidade) {
+                    ultimoTimeout = "shooter";
+                }
 
                 aguardandoVelocidadeParaLancamento = false;
 
@@ -442,6 +483,20 @@ public class MecanismosTimer {
 
     public boolean shooterFinalizado() {
         return shooterFinalizado;
+    }
+
+    // ==============================
+    // TIMEOUTS (TELEMETRIA)
+    // ==============================
+
+    // Nome do último timeout que disparou ("nenhum" se nenhum disparou)
+    public String ultimoTimeout() {
+        return ultimoTimeout;
+    }
+
+    // Permite que os autônomos registrem timeouts de paths e esperas
+    public void registrarTimeout(String nome) {
+        ultimoTimeout = nome;
     }
 
     // ==============================
