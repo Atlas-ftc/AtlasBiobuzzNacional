@@ -1,0 +1,1179 @@
+package org.firstinspires.ftc.teamcode.TeleOp;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
+import com.qualcomm.robotcore.hardware.Servo;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+
+@Config
+@TeleOp(name = "TeleOpBiobuzz", group = "TeleOp")
+public class TeleOpBiobuzz extends LinearOpMode {
+
+ // =====================================================
+ // MOTORES
+ // =====================================================
+
+ private DcMotorEx fl, fr, bl, br;
+ private DcMotorEx torre;
+ private GoBildaPinpointDriver pinpoint;
+ private DcMotorEx shooter, intake, transfer;
+ private Servo flower, flower1;
+ private FtcDashboard dashboard;
+
+ // =====================================================
+ // FIELD-CENTRIC
+ // =====================================================
+
+ public static double DRIVE_SPEED = 1.0;
+ public static double TURN_SPEED = 1.0;
+
+ public static double kP = 0.039;
+ public static double kI = 0.0;
+ public static double kD = 0.003;
+
+ public static double DEAD_ZONE_HEADING = 0.5;
+ public static double MAX_HEADING_CORRECTION = 0.8;
+
+ // =====================================================
+ // CONFIGURACAO DA TURRET
+ // =====================================================
+
+ public static double TICKS_PER_TURRET_REV = 700.0;
+
+ public static double TURRET_KP = 0.02;
+ public static double TURRET_KD = 0.001;
+
+ public static double TURRET_MAX_POWER = 0.65;
+ public static double TURRET_MIN_POWER = 0.03;
+ public static double TURRET_TOLERANCE_DEG = 0.5;
+
+ public static double HEADING_SIGN = 1.0;
+ public static double ENCODER_SIGN = 1.0;
+ public static double TURRET_MOTOR_SIGN = 1.0;
+
+ public static double TURRET_ZERO_OFFSET_DEG = 0.0;
+
+ public static double TURRET_MIN_ANGLE = -180.0;
+ public static double TURRET_MAX_ANGLE = 180.0;
+
+ public static double TURRET_ANGLE_Y = 0.0;
+ public static double TURRET_ANGLE_X = -30.0;
+ public static double TURRET_ANGLE_B = 40.0;
+
+ // Presets opostos do D-pad
+ public static double TURRET_DPAD_UP = 190.0;
+ public static double TURRET_DPAD_LEFT = 150.0;
+ public static double TURRET_DPAD_RIGHT = 230.0;
+
+ // =====================================================
+ // DESENROLAMENTO AUTOMATICO
+ // =====================================================
+
+ public static double UNWIND_TRIGGER_MARGIN_DEG = 15.0;
+ public static double UNWIND_MAX_POWER = 0.30;
+ public static double UNWIND_TOLERANCE_DEG = 2.0;
+ public static double UNWIND_STOP_VELOCITY = 4.0;
+ public static double UNWIND_TIMEOUT_SECONDS = 20.0;
+ public static double UNWIND_REARM_DISTANCE_DEG = 20.0;
+
+ private boolean turretUnwinding = false;
+ private boolean unwindCompletedLatch = false;
+ private boolean unwindFault = false;
+
+ private double unwindStartAngle = 0.0;
+ private double unwindTargetAngle = 0.0;
+ private double unwindDirection = 0.0;
+
+ private long unwindStartTime = 0;
+
+ private double turretEncoderOffset = 0.0;
+
+ private int unwindCount = 0;
+
+ // =====================================================
+ // ZERO DINAMICO
+ // =====================================================
+
+ private double turretZeroFieldAngle = 0.0;
+ private double desiredTurretFieldAngle = 0.0;
+ private double turretPresetOffset = 0.0;
+
+ private boolean turretZeroInitialized = false;
+
+ // =====================================================
+ // PID HEADING
+ // =====================================================
+
+ private double targetHeading = 0.0;
+ private double integralSum = 0.0;
+ private double previousError = 0.0;
+ private long lastTime = 0;
+
+ // =====================================================
+ // ESTADO DA TORRE
+ // =====================================================
+
+ private boolean previousStart = false;
+ // Detecta o Y do gamepad 1 apenas no instante do pressionamento.
+ private boolean previousGamepad1Y = false;
+
+ private String selectedTurretPreset = "Zero dinamico";
+
+ private boolean shooterEnabled = false;
+ private boolean intakeEnabled = false;
+
+ private boolean oppositePresetActive = false;
+
+ private double turretCurrentAngle = 0.0;
+ private double turretTargetAngle = 0.0;
+ private double turretError = 0.0;
+ private double turretPower = 0.0;
+
+ private double turretAngularVelocity = 0.0;
+ private double robotAngularVelocity = 0.0;
+
+ private double previousTurretAngle = 0.0;
+ private double previousRobotHeading = 0.0;
+
+ private long previousTurretTime = 0;
+ private long headingLastTime = 0;
+
+ // =====================================================
+ // SHOOTER / INTAKE
+ // =====================================================
+
+ public static double SHOOTER_VELOCITY = 1170.0;
+ public static double INTAKE_VELOCITY = 0.7;
+
+ public static double P = 121.0;
+ public static double I = 0.1;
+ public static double D = 123.0;
+ public static double F = 15.0;
+
+ private PIDFCoefficients pidf;
+
+ private double shooterTargetVelocity = 0.0;
+
+ // =====================================================
+ // INICIO
+ // =====================================================
+
+ @Override
+ public void runOpMode() {
+
+  fl = hardwareMap.get(DcMotorEx.class, "superiorEsquerdo");
+  fr = hardwareMap.get(DcMotorEx.class, "superiorDireito");
+  bl = hardwareMap.get(DcMotorEx.class, "inferiorEsquerdo");
+  br = hardwareMap.get(DcMotorEx.class, "inferiorDireito");
+
+  shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+  intake = hardwareMap.get(DcMotorEx.class, "intake");
+  transfer = hardwareMap.get(DcMotorEx.class, "transfer");
+
+  flower = hardwareMap.get(Servo.class, "Flower");
+  flower1 = hardwareMap.get(Servo.class, "Flower1");
+
+  torre = hardwareMap.get(DcMotorEx.class, "torre");
+
+  pinpoint = hardwareMap.get(
+          GoBildaPinpointDriver.class, "pinpoint");
+
+  dashboard = FtcDashboard.getInstance();
+
+  fl.setDirection(DcMotorSimple.Direction.REVERSE);
+  fr.setDirection(DcMotorSimple.Direction.REVERSE);
+  bl.setDirection(DcMotorSimple.Direction.FORWARD);
+  br.setDirection(DcMotorSimple.Direction.FORWARD);
+
+  fl.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+  fr.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+  bl.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+  br.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
+  torre.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+  torre.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+  shooter.setDirection(DcMotorSimple.Direction.REVERSE);
+  transfer.setDirection(DcMotorSimple.Direction.REVERSE);
+
+  shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+  pinpoint.update();
+
+  telemetry.addLine("Field-centric + PID Heading");
+  telemetry.addLine("Turret com zero dinamico");
+  telemetry.addLine("Desenrolamento automatico");
+  telemetry.addLine("Aguardando inicio...");
+  telemetry.update();
+
+  waitForStart();
+
+  if (isStopRequested()) {
+   return;
+  }
+
+  pinpoint.update();
+
+  targetHeading = getHeading();
+
+  lastTime = System.nanoTime();
+
+  // =================================================
+  // CALIBRACAO DA REFERENCIA DA TURRET
+  // =================================================
+
+  double rawTurretAngle =
+          torre.getCurrentPosition()
+                  * 360.0
+                  / TICKS_PER_TURRET_REV
+                  * ENCODER_SIGN;
+
+  // Define a posicao atual como zero logico.
+  turretEncoderOffset = -rawTurretAngle;
+
+  turretCurrentAngle = getTurretAngleFromEncoder();
+
+  previousTurretAngle = turretCurrentAngle;
+  previousTurretTime = System.nanoTime();
+
+  turretAngularVelocity = 0.0;
+
+  previousRobotHeading = targetHeading;
+  headingLastTime = System.nanoTime();
+
+  captureTurretZero(targetHeading);
+
+  while (opModeIsActive()) {
+
+   pinpoint.update();
+
+   boolean startPressed = gamepad1.start;
+
+   if (startPressed && !previousStart) {
+
+    pinpoint.setPosition(new Pose2D(
+            DistanceUnit.INCH,
+            133.0,
+            9.0,
+            AngleUnit.DEGREES,
+            0.0
+    ));
+
+    pinpoint.update();
+
+    targetHeading = 0.0;
+
+    integralSum = 0.0;
+    previousError = 0.0;
+
+    double currentHeading = getHeading();
+
+    turretCurrentAngle = getTurretAngleFromEncoder();
+
+    captureTurretZero(currentHeading);
+
+    previousRobotHeading = currentHeading;
+    headingLastTime = System.nanoTime();
+
+    previousTurretAngle = turretCurrentAngle;
+    previousTurretTime = System.nanoTime();
+
+    robotAngularVelocity = 0.0;
+    turretAngularVelocity = 0.0;
+   }
+
+   previousStart = startPressed;
+
+   double heading = getHeading();
+
+   // Y do gamepad 1: recupera a torre e alinha com a frente atual do robo.
+   // Deteccao de borda evita repetir a calibracao enquanto o botao estiver pressionado.
+   boolean yPressed = gamepad1.y && !previousGamepad1Y;
+   if (yPressed) {
+    recoverTurret(heading);
+   }
+   previousGamepad1Y = gamepad1.y;
+
+   driveFieldCentric(heading);
+
+   controlTurret(heading);
+
+   intake();
+
+   sendTelemetry(heading);
+
+   sleep(10);
+  }
+
+  fl.setPower(0);
+  fr.setPower(0);
+  bl.setPower(0);
+  br.setPower(0);
+
+  torre.setPower(0);
+
+  shooter.setPower(0);
+  intake.setPower(0);
+  transfer.setPower(0);
+ }
+
+ // =====================================================
+ // RECUPERACAO DA TORRE PELO Y DO GAMEPAD 1
+ // =====================================================
+
+ private void recoverTurret(double headingDeg) {
+
+  // Cancela qualquer desenrolamento/falha anterior.
+  turretUnwinding = false;
+  unwindFault = false;
+  unwindCompletedLatch = true;
+
+  // Preserva a leitura real do encoder; nao altera turretEncoderOffset.
+  turretCurrentAngle = getTurretAngleFromEncoder();
+
+  // O Y manda a torre para o mesmo heading absoluto do B.
+  // No driveFieldCentric(), o B define targetHeading = -90 graus.
+  // Assim, a torre mira para -90 graus no campo, independentemente
+  // da direcao atual do robo.
+  double recoveryFieldAngle = -90.0;
+
+  turretZeroFieldAngle = normalizeAngle(
+          recoveryFieldAngle - TURRET_ZERO_OFFSET_DEG);
+
+  desiredTurretFieldAngle = turretZeroFieldAngle;
+  turretPresetOffset = 0.0;
+  turretZeroInitialized = true;
+
+  // Converte o alvo absoluto para o angulo relativo da torre
+  // em relacao ao heading atual do robo.
+  double relativeTarget = normalizeAngle(
+          desiredTurretFieldAngle
+                  - (headingDeg * HEADING_SIGN)
+                  + TURRET_ZERO_OFFSET_DEG);
+
+  turretTargetAngle = findClosestLegalTurretAngle(
+          relativeTarget,
+          turretCurrentAngle);
+
+  turretError = turretTargetAngle - turretCurrentAngle;
+  selectedTurretPreset = "Recuperacao Y: heading -90 graus (B)";
+
+  // Reinicia as estimativas de velocidade para evitar derivativo falso.
+  long now = System.nanoTime();
+  previousTurretAngle = turretCurrentAngle;
+  previousTurretTime = now;
+  turretAngularVelocity = 0.0;
+
+  // Limpa dados do desenrolamento anterior.
+  unwindStartTime = 0;
+  unwindDirection = 0.0;
+ }
+
+ // =====================================================
+ // CAPTURA DO ZERO DINAMICO
+ // =====================================================
+
+ private void captureTurretZero(double headingDeg) {
+
+  turretCurrentAngle = getTurretAngleFromEncoder();
+
+  turretZeroFieldAngle = normalizeAngle(
+          headingDeg * HEADING_SIGN
+                  + turretCurrentAngle
+                  - TURRET_ZERO_OFFSET_DEG
+  );
+
+  turretPresetOffset = 0.0;
+
+  turretZeroInitialized = true;
+
+  desiredTurretFieldAngle = turretZeroFieldAngle;
+
+  turretTargetAngle = turretCurrentAngle;
+  turretError = 0.0;
+
+  selectedTurretPreset = "Zero capturado";
+ }
+
+ // =====================================================
+ // FIELD-CENTRIC
+ // =====================================================
+
+ public void driveFieldCentric(double headingDeg) {
+
+  double forwardField = gamepad1.left_stick_x;
+  double strafeField = gamepad1.left_stick_y;
+  double manualTurn = gamepad1.right_stick_x;
+
+  double headingRad = Math.toRadians(headingDeg);
+
+  double forwardRobot =
+          forwardField * Math.cos(headingRad)
+                  - strafeField * Math.sin(headingRad);
+
+  double strafeRobot =
+          forwardField * Math.sin(headingRad)
+                  + strafeField * Math.cos(headingRad);
+
+  double correction = 0.0;
+
+  long now = System.nanoTime();
+
+  double dt = (now - lastTime) / 1_000_000_000.0;
+
+  if (dt <= 0.0 || dt > 0.25) {
+   dt = 0.01;
+  }
+
+  if (Math.abs(manualTurn) > 0.05) {
+
+   targetHeading = headingDeg;
+
+   integralSum = 0.0;
+   previousError = 0.0;
+
+  } else {
+
+   double error = normalizeAngle(targetHeading - headingDeg);
+
+   if (Math.abs(error) > DEAD_ZONE_HEADING) {
+
+    integralSum += error * dt;
+
+    integralSum = Math.max(
+            -100.0,
+            Math.min(100.0, integralSum));
+
+    double derivative = (error - previousError) / dt;
+
+    correction =
+            kP * error
+                    + kI * integralSum
+                    + kD * derivative;
+
+   } else {
+
+    integralSum = 0.0;
+    correction = 0.0;
+   }
+
+   previousError = error;
+  }
+
+  if (gamepad1.x) targetHeading = 90.0;
+  if (gamepad1.b) targetHeading = -90.0;
+  if (gamepad1.y) targetHeading = 0;
+  if (gamepad1.a) targetHeading = 180.0;
+
+  lastTime = now;
+
+  correction = Math.max(
+          -MAX_HEADING_CORRECTION,
+          Math.min(MAX_HEADING_CORRECTION, correction));
+
+  double turn;
+
+  if (Math.abs(manualTurn) > 0.05) {
+   turn = manualTurn * TURN_SPEED;
+  } else {
+   turn = -correction;
+  }
+
+  double flPower = forwardRobot - strafeRobot + turn;
+  double frPower = forwardRobot + strafeRobot + turn;
+  double blPower = forwardRobot + strafeRobot - turn;
+  double brPower = forwardRobot - strafeRobot - turn;
+
+  double denominator = Math.max(
+          1.0,
+          Math.max(
+                  Math.max(Math.abs(flPower), Math.abs(frPower)),
+                  Math.max(Math.abs(blPower), Math.abs(brPower))));
+
+  fl.setPower((flPower / denominator) * DRIVE_SPEED);
+  fr.setPower((frPower / denominator) * DRIVE_SPEED);
+  bl.setPower((blPower / denominator) * DRIVE_SPEED);
+  br.setPower((brPower / denominator) * DRIVE_SPEED);
+ }
+
+ // =====================================================
+ // MEDICOES DA TURRET
+ // =====================================================
+
+ private void updateTurretMeasurements(long now, double headingDeg) {
+
+  turretCurrentAngle = getTurretAngleFromEncoder();
+
+  double turretDt =
+          (now - previousTurretTime) / 1_000_000_000.0;
+
+  if (turretDt > 0.005 && turretDt < 0.25) {
+
+   turretAngularVelocity =
+           (turretCurrentAngle - previousTurretAngle) / turretDt;
+
+  } else {
+   turretAngularVelocity = 0.0;
+  }
+
+  previousTurretAngle = turretCurrentAngle;
+  previousTurretTime = now;
+
+  double headingDt =
+          (now - headingLastTime) / 1_000_000_000.0;
+
+  if (headingDt > 0.005 && headingDt < 0.25) {
+
+   double headingDifference =
+           normalizeAngle(headingDeg - previousRobotHeading);
+
+   robotAngularVelocity = headingDifference / headingDt;
+
+  } else {
+   robotAngularVelocity = 0.0;
+  }
+
+  previousRobotHeading = headingDeg;
+  headingLastTime = now;
+ }
+
+ // =====================================================
+ // CONTROLE PRINCIPAL DA TURRET
+ // =====================================================
+
+ public void controlTurret(double headingDeg) {
+
+  long now = System.nanoTime();
+
+  updateTurretMeasurements(now, headingDeg);
+
+  if (!turretZeroInitialized) {
+   captureTurretZero(headingDeg);
+  }
+
+  // =================================================
+  // SELECAO DOS PRESETS
+  // Prioridade para os D-pads.
+  // =================================================
+
+  boolean dpadUp = gamepad2.left_bumper;
+  boolean dpadLeft = gamepad2.right_bumper;
+  boolean dpadRight = gamepad2.left_trigger_pressed;
+
+  oppositePresetActive = dpadUp || dpadLeft || dpadRight;
+
+  if (dpadUp) {
+
+   turretPresetOffset = TURRET_DPAD_UP;
+   selectedTurretPreset = "D-pad cima (180 graus)";
+   shooter.setVelocity(SHOOTER_VELOCITY);
+  } else if (dpadLeft) {
+
+   turretPresetOffset = TURRET_DPAD_LEFT;
+   selectedTurretPreset = "D-pad esquerda (+150 graus)";
+   shooter.setVelocity(SHOOTER_VELOCITY);
+  } else if (dpadRight) {
+
+   turretPresetOffset = TURRET_DPAD_RIGHT;
+   selectedTurretPreset = "D-pad direita (-150 graus)";
+   shooter.setVelocity(SHOOTER_VELOCITY);
+  } else if (gamepad2.x) {
+
+   turretPresetOffset = TURRET_ANGLE_X;
+   selectedTurretPreset = "X (-30 graus)";
+
+  } else if (gamepad2.b) {
+
+   turretPresetOffset = TURRET_ANGLE_B;
+   selectedTurretPreset = "B (+30 graus)";
+
+  } else {
+
+   turretPresetOffset = TURRET_ANGLE_Y;
+
+   if (gamepad2.y) {
+    selectedTurretPreset = "Y (0 graus)";
+   } else {
+    selectedTurretPreset = "Retorno ao zero";
+   }
+  }
+
+  desiredTurretFieldAngle = normalizeAngle(
+          turretZeroFieldAngle + turretPresetOffset);
+
+  // Alvo relativo ao robo.
+  double relativeDesired = normalizeAngle(
+          desiredTurretFieldAngle
+                  - (headingDeg * HEADING_SIGN)
+                  + TURRET_ZERO_OFFSET_DEG);
+
+  // =================================================
+  // MODO ESPECIAL DO D-PAD
+  // Ignora desenrolamento e limites logicos.
+  // =================================================
+
+  if (oppositePresetActive) {
+
+   // Interrompe um desenrolamento que estava em andamento.
+   // Nao altera o offset do encoder, pois a volta nao foi concluida.
+   turretUnwinding = false;
+
+   // Encontra a representacao equivalente mais proxima,
+   // sem obrigar o alvo a ficar entre -180 e +180.
+   turretTargetAngle = findClosestEquivalentTurretAngle(
+           relativeDesired,
+           turretCurrentAngle);
+
+   turretError = turretTargetAngle - turretCurrentAngle;
+
+   // PID normal, mas sem protecao de limites.
+   applyTurretPID(false);
+
+   return;
+  }
+
+  // =================================================
+  // MODO NORMAL
+  // =================================================
+
+  // Falha no desenrolamento.
+  if (unwindFault) {
+
+   turretPower = 0.0;
+   torre.setPower(0.0);
+
+   return;
+  }
+
+  // Desenrolamento em andamento.
+  if (turretUnwinding) {
+
+   executeTurretUnwind(now);
+
+   return;
+  }
+
+  turretTargetAngle = findClosestLegalTurretAngle(
+          relativeDesired,
+          turretCurrentAngle);
+
+  turretError = turretTargetAngle - turretCurrentAngle;
+
+  // Rearme do desenrolamento.
+  if (turretCurrentAngle <
+          TURRET_MAX_ANGLE
+                  - UNWIND_TRIGGER_MARGIN_DEG
+                  - UNWIND_REARM_DISTANCE_DEG
+          &&
+          turretCurrentAngle >
+                  TURRET_MIN_ANGLE
+                          + UNWIND_TRIGGER_MARGIN_DEG
+                          + UNWIND_REARM_DISTANCE_DEG) {
+
+   unwindCompletedLatch = false;
+  }
+
+  // Deteccao antecipada dos limites.
+  boolean upperLimitRequested =
+          turretCurrentAngle >=
+                  TURRET_MAX_ANGLE - UNWIND_TRIGGER_MARGIN_DEG
+                  &&
+                  turretTargetAngle >=
+                          TURRET_MAX_ANGLE - UNWIND_TRIGGER_MARGIN_DEG
+                  &&
+                  turretError >= -TURRET_TOLERANCE_DEG;
+
+  boolean lowerLimitRequested =
+          turretCurrentAngle <=
+                  TURRET_MIN_ANGLE + UNWIND_TRIGGER_MARGIN_DEG
+                  &&
+                  turretTargetAngle <=
+                          TURRET_MIN_ANGLE + UNWIND_TRIGGER_MARGIN_DEG
+                  &&
+                  turretError <= TURRET_TOLERANCE_DEG;
+
+  if (!unwindCompletedLatch
+          && (upperLimitRequested || lowerLimitRequested)) {
+
+   startTurretUnwind(upperLimitRequested);
+
+   executeTurretUnwind(System.nanoTime());
+
+   return;
+  }
+
+  // PID normal com protecao dos limites.
+  applyTurretPID(true);
+ }
+
+ // =====================================================
+ // PID DA TURRET
+ // =====================================================
+
+ private void applyTurretPID(boolean useLimits) {
+
+  double pidOutput =
+          (TURRET_KP * turretError)
+                  - (TURRET_KD * turretAngularVelocity);
+
+  double output = pidOutput;
+
+  if (Math.abs(turretError) <= TURRET_TOLERANCE_DEG
+          && Math.abs(turretAngularVelocity) < 2.0) {
+
+   output = 0.0;
+
+  } else {
+
+   output = Math.max(
+           -TURRET_MAX_POWER,
+           Math.min(TURRET_MAX_POWER, output));
+
+   if (Math.signum(output) == Math.signum(turretError)
+           && Math.abs(turretError) > TURRET_TOLERANCE_DEG
+           && Math.abs(output) > 0.001
+           && Math.abs(output) < TURRET_MIN_POWER) {
+
+    output = Math.signum(output) * TURRET_MIN_POWER;
+   }
+  }
+
+  // Protecao dos limites somente no modo normal.
+  if (useLimits) {
+
+   if ((turretCurrentAngle >= TURRET_MAX_ANGLE && output > 0)
+           ||
+           (turretCurrentAngle <= TURRET_MIN_ANGLE && output < 0)) {
+
+    output = 0.0;
+   }
+  }
+
+  turretPower = output * TURRET_MOTOR_SIGN;
+
+  torre.setPower(turretPower);
+ }
+
+ // =====================================================
+ // ANGULO EQUIVALENTE MAIS PROXIMO
+ // SEM LIMITES DE ±180 GRAUS
+ // =====================================================
+
+ private double findClosestEquivalentTurretAngle(
+         double normalizedTarget,
+         double currentAngle) {
+
+  double turns = Math.round(
+          (currentAngle - normalizedTarget) / 360.0);
+
+  return normalizedTarget + (360.0 * turns);
+ }
+
+ // =====================================================
+ // INICIO DO DESENROLAMENTO
+ // =====================================================
+
+ private void startTurretUnwind(boolean upperLimit) {
+
+  turretUnwinding = true;
+
+  unwindStartAngle = turretCurrentAngle;
+
+  unwindDirection = upperLimit ? -1.0 : 1.0;
+
+  unwindTargetAngle =
+          unwindStartAngle + (360.0 * unwindDirection);
+
+  unwindStartTime = System.nanoTime();
+
+  turretTargetAngle = unwindTargetAngle;
+
+  turretError = unwindTargetAngle - turretCurrentAngle;
+ }
+
+ // =====================================================
+ // EXECUCAO DO DESENROLAMENTO
+ // =====================================================
+
+ private void executeTurretUnwind(long now) {
+
+  turretCurrentAngle = getTurretAngleFromEncoder();
+
+  double dt =
+          (now - previousTurretTime) / 1_000_000_000.0;
+
+  if (dt > 0.005 && dt < 0.25) {
+
+   turretAngularVelocity =
+           (turretCurrentAngle - previousTurretAngle) / dt;
+
+  } else if (dt >= 0.25) {
+
+   turretAngularVelocity = 0.0;
+  }
+
+  previousTurretAngle = turretCurrentAngle;
+  previousTurretTime = now;
+
+  turretTargetAngle = unwindTargetAngle;
+
+  turretError = unwindTargetAngle - turretCurrentAngle;
+
+  double elapsedSeconds =
+          (now - unwindStartTime) / 1_000_000_000.0;
+
+  // Timeout.
+  if (elapsedSeconds > UNWIND_TIMEOUT_SECONDS) {
+
+   turretUnwinding = false;
+   unwindFault = true;
+
+   turretPower = 0.0;
+   torre.setPower(0.0);
+
+   return;
+  }
+
+  // Conclusao do desenrolamento.
+  boolean positionReached =
+          Math.abs(turretError) <= UNWIND_TOLERANCE_DEG;
+
+  boolean velocityLow =
+          Math.abs(turretAngularVelocity) <= UNWIND_STOP_VELOCITY;
+
+  if (positionReached && velocityLow) {
+
+   torre.setPower(0.0);
+   turretPower = 0.0;
+
+   // Corrige a referencia logica apos os 360 graus.
+   turretEncoderOffset -= unwindDirection * 360.0;
+
+   turretUnwinding = false;
+   unwindCompletedLatch = true;
+   unwindCount++;
+
+   turretCurrentAngle = getTurretAngleFromEncoder();
+
+   previousTurretAngle = turretCurrentAngle;
+   previousTurretTime = now;
+   turretAngularVelocity = 0.0;
+
+   // Recalcula o alvo normal usando o zero dinamico.
+   double heading = getHeading();
+
+   double relativeDesired = normalizeAngle(
+           desiredTurretFieldAngle
+                   - heading * HEADING_SIGN
+                   + TURRET_ZERO_OFFSET_DEG);
+
+   turretTargetAngle = findClosestLegalTurretAngle(
+           relativeDesired,
+           turretCurrentAngle);
+
+   turretError = turretTargetAngle - turretCurrentAngle;
+
+   return;
+  }
+
+  // Controle PD com desaceleracao progressiva.
+  double distancia = Math.abs(turretError);
+
+  double maxPower;
+
+  if (distancia > 45.0) {
+   maxPower = 0.30;
+  } else if (distancia > 15.0) {
+   maxPower = 0.15;
+  } else if (distancia > 5.0) {
+   maxPower = 0.08;
+  } else {
+   maxPower = 0.05;
+  }
+
+  double output =
+          (TURRET_KP * turretError)
+                  - (TURRET_KD * turretAngularVelocity);
+
+  output = Math.max(
+          -maxPower,
+          Math.min(maxPower, output));
+
+  if (distancia > 5.0
+          && Math.signum(output) == Math.signum(turretError)
+          && Math.abs(output) < TURRET_MIN_POWER) {
+
+   output = Math.signum(turretError) * TURRET_MIN_POWER;
+  }
+
+  turretPower = output * TURRET_MOTOR_SIGN;
+
+  torre.setPower(turretPower);
+ }
+
+ // =====================================================
+ // ESCOLHA DO ANGULO LEGAL MAIS PROXIMO
+ // =====================================================
+
+ private double findClosestLegalTurretAngle(
+         double normalizedTarget,
+         double currentAngle) {
+
+  double bestCandidate = 0.0;
+  double bestDistance = Double.POSITIVE_INFINITY;
+
+  boolean foundInsideLimits = false;
+
+  for (int turn = -2; turn <= 2; turn++) {
+
+   double candidate = normalizedTarget + (360.0 * turn);
+
+   if (candidate >= TURRET_MIN_ANGLE
+           && candidate <= TURRET_MAX_ANGLE) {
+
+    double distance = Math.abs(candidate - currentAngle);
+
+    if (distance < bestDistance) {
+
+     bestDistance = distance;
+     bestCandidate = candidate;
+
+     foundInsideLimits = true;
+    }
+   }
+  }
+
+  if (foundInsideLimits) {
+   return bestCandidate;
+  }
+
+  double toMin = Math.abs(TURRET_MIN_ANGLE - currentAngle);
+  double toMax = Math.abs(TURRET_MAX_ANGLE - currentAngle);
+
+  return (toMin <= toMax)
+          ? TURRET_MIN_ANGLE
+          : TURRET_MAX_ANGLE;
+ }
+
+ // =====================================================
+ // TELEMETRIA
+ // =====================================================
+
+ public void sendTelemetry(double headingDeg) {
+
+  double robotX = pinpoint.getPosX(DistanceUnit.INCH);
+  double robotY = pinpoint.getPosY(DistanceUnit.INCH);
+
+  double velocidadeAtual = shooter.getVelocity();
+
+  double erroShooter = shooterTargetVelocity - velocidadeAtual;
+
+  telemetry.addLine("=== FIELD-CENTRIC ===");
+
+  telemetry.addData("Heading", "%.2f deg", headingDeg);
+  telemetry.addData("Heading alvo", "%.2f deg", targetHeading);
+
+  telemetry.addData("Posicao X", "%.2f in", robotX);
+  telemetry.addData("Posicao Y", "%.2f in", robotY);
+
+  telemetry.addLine("=== ZERO DINAMICO ===");
+
+  telemetry.addData("Zero no campo", "%.2f deg", turretZeroFieldAngle);
+  telemetry.addData("Deslocamento selecionado", "%.2f deg", turretPresetOffset);
+  telemetry.addData("Angulo desejado no campo", "%.2f deg", desiredTurretFieldAngle);
+  telemetry.addData("Preset", selectedTurretPreset);
+
+  telemetry.addLine("=== CONTROLE DA TURRET ===");
+
+  telemetry.addData("Encoder torre", torre.getCurrentPosition());
+  telemetry.addData("Offset encoder", "%.2f", turretEncoderOffset);
+  telemetry.addData("Angulo atual", "%.2f deg", turretCurrentAngle);
+  telemetry.addData("Angulo alvo", "%.2f deg", turretTargetAngle);
+  telemetry.addData("Erro torre", "%.2f deg", turretError);
+  telemetry.addData("Velocidade angular torre", "%.2f deg/s", turretAngularVelocity);
+  telemetry.addData("Velocidade angular robo", "%.2f deg/s", robotAngularVelocity);
+  telemetry.addData("Potencia torre", "%.3f", turretPower);
+
+  telemetry.addLine("=== DESENROLAMENTO ===");
+
+  telemetry.addData("Desenrolando", turretUnwinding);
+  telemetry.addData("Desenrolamento concluido", unwindCompletedLatch);
+  telemetry.addData("Falha no desenrolamento", unwindFault);
+  telemetry.addData("Angulo inicial da volta", "%.2f deg", unwindStartAngle);
+  telemetry.addData("Alvo da volta", "%.2f deg", unwindTargetAngle);
+  telemetry.addData("Direcao da volta", "%.0f", unwindDirection);
+  telemetry.addData("Voltas concluidas", unwindCount);
+  telemetry.addData("Modo D-pad ativo", oppositePresetActive);
+
+  telemetry.addLine("=== SHOOTER / INTAKE ===");
+
+  telemetry.addData("Shooter ligado", shooterEnabled);
+  telemetry.addData("Intake ligado", intakeEnabled);
+  telemetry.addData("Velocidade desejada", "%.1f ticks/s", shooterTargetVelocity);
+  telemetry.addData("Velocidade atual", "%.1f ticks/s", velocidadeAtual);
+  telemetry.addData("Erro shooter", "%.1f ticks/s", erroShooter);
+  telemetry.addData("PIDF P/I/D/F", "%.2f / %.2f / %.2f / %.2f", P, I, D, F);
+
+  telemetry.update();
+
+  TelemetryPacket packet = new TelemetryPacket();
+
+  packet.put("Heading", headingDeg);
+  packet.put("Heading alvo", targetHeading);
+
+  packet.put("Robot X", robotX);
+  packet.put("Robot Y", robotY);
+
+  packet.put("Zero dinamico campo", turretZeroFieldAngle);
+  packet.put("Deslocamento preset", turretPresetOffset);
+  packet.put("Preset turret", selectedTurretPreset);
+
+  packet.put("Turret angulo campo", desiredTurretFieldAngle);
+  packet.put("Turret angulo atual", turretCurrentAngle);
+  packet.put("Turret angulo alvo", turretTargetAngle);
+  packet.put("Turret erro", turretError);
+
+  packet.put("Turret velocidade angular", turretAngularVelocity);
+  packet.put("Robo velocidade angular", robotAngularVelocity);
+  packet.put("Turret potencia", turretPower);
+
+  packet.put("Desenrolando", turretUnwinding);
+  packet.put("Desenrolamento concluido", unwindCompletedLatch);
+  packet.put("Falha desenrolamento", unwindFault);
+  packet.put("Voltas concluidas", unwindCount);
+
+  packet.put("Encoder offset", turretEncoderOffset);
+
+  packet.put("Desenrolamento angulo inicial", unwindStartAngle);
+  packet.put("Desenrolamento angulo alvo", unwindTargetAngle);
+
+  packet.put("Modo D-pad ativo", oppositePresetActive);
+
+  packet.put("Shooter ligado", shooterEnabled);
+  packet.put("Intake ligado", intakeEnabled);
+
+  packet.put("Shooter velocidade atual", velocidadeAtual);
+  packet.put("Shooter velocidade desejada", shooterTargetVelocity);
+  packet.put("Shooter erro", erroShooter);
+
+  dashboard.sendTelemetryPacket(packet);
+ }
+
+ // =====================================================
+ // UTILITARIOS
+ // =====================================================
+
+ private double getTurretAngleFromEncoder() {
+
+  int encoderTicks = torre.getCurrentPosition();
+
+  double rawAngle =
+          encoderTicks * 360.0
+                  / TICKS_PER_TURRET_REV
+                  * ENCODER_SIGN;
+
+  return rawAngle + turretEncoderOffset;
+ }
+
+ public double getHeading() {
+
+  return Math.toDegrees(
+          pinpoint.getHeading(AngleUnit.RADIANS));
+ }
+
+ private double normalizeAngle(double angle) {
+
+  while (angle > 180.0) {
+   angle -= 360.0;
+  }
+
+  while (angle < -180.0) {
+   angle += 360.0;
+  }
+
+  return angle;
+ }
+
+ // =====================================================
+ // INTAKE, TRANSFER E SHOOTER
+ // =====================================================
+
+ public void intake() {
+
+  shooterEnabled =
+          gamepad2.y || gamepad2.x || gamepad2.b;
+
+  intakeEnabled = gamepad2.a;
+
+  shooterTargetVelocity = 0.0;
+
+  if (gamepad2.y) {
+
+   shooterTargetVelocity = 1170.0;
+
+  } else if (gamepad2.x || gamepad2.b) {
+
+   shooterTargetVelocity = 1190.0;
+  }
+
+  pidf = new PIDFCoefficients(P, I, D, F);
+
+  shooter.setPIDFCoefficients(
+          DcMotor.RunMode.RUN_USING_ENCODER,
+          pidf);
+
+  if (shooterEnabled) {
+   shooter.setVelocity(shooterTargetVelocity);
+  } else {
+   shooter.setVelocity(0.0);
+  }
+
+  if (intakeEnabled) {
+
+   intake.setPower(INTAKE_VELOCITY);
+   transfer.setPower(1.0);
+
+  } else if (gamepad1.right_bumper) {
+
+   intake.setPower(0.8);
+   transfer.setPower(-1.0);
+
+  } else if (gamepad1.left_bumper) {
+
+   intake.setPower(-0.8);
+   transfer.setPower(-1.0);
+
+  } else {
+
+   intake.setPower(0.0);
+   transfer.setPower(0.0);
+  }
+
+  if (gamepad1.left_trigger_pressed) {
+
+   flower.setPosition(0.45);
+   flower1.setPosition(0.45);
+  }
+
+  if (gamepad1.right_trigger_pressed) {
+
+   flower.setPosition(0);
+   flower1.setPosition(0);
+
+  }
+
+ }
+}
+

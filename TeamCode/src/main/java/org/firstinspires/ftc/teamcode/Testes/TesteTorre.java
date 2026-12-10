@@ -1,3 +1,4 @@
+
 package org.firstinspires.ftc.teamcode.Testes;
 
 import com.acmerobotics.dashboard.FtcDashboard;
@@ -13,14 +14,11 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 
 @Config
 @TeleOp(name = "TesteTorre", group = "Testes")
 public class TesteTorre extends LinearOpMode {
-
-    // =====================================================
-    // MOTORES
-    // =====================================================
 
     private DcMotorEx fl, fr, bl, br;
     private DcMotorEx torre;
@@ -28,10 +26,7 @@ public class TesteTorre extends LinearOpMode {
 
     private FtcDashboard dashboard;
 
-    // =====================================================
-    // CONFIGURACOES DO FIELD-CENTRIC
-    // =====================================================
-
+    // FIELD CENTRIC
     public static double DRIVE_SPEED = 0.65;
     public static double TURN_SPEED = 0.65;
 
@@ -42,40 +37,30 @@ public class TesteTorre extends LinearOpMode {
     public static double DEAD_ZONE_HEADING = 0.5;
     public static double MAX_HEADING_CORRECTION = 0.8;
 
-    // =====================================================
-    // CONFIGURACOES DOS DOIS ALVOS
-    // =====================================================
+    // ALVOS
+    public static double TARGET_A_X = 84;
+    public static double TARGET_A_Y = 88;
 
-    public static double TARGET_A_X = 72.0;
-    public static double TARGET_A_Y = 72.0;
+    public static double TARGET_B_X = 84;
+    public static double TARGET_B_Y = 52;
 
-    public static double TARGET_B_X = 72.0;
-    public static double TARGET_B_Y = 72.0;
+    public static double TARGET_SIDE_SWITCH_Y = 72.0;
 
-    // Abaixo de 70 = A
-    // 70 ou acima = B
-    public static double TARGET_SIDE_SWITCH_Y = 70.0;
+    // TORRE
+    public static double TICKS_PER_TURRET_REV = 1600;
 
-    // =====================================================
-    // CONFIGURACOES DA TORRE
-    // =====================================================
-
-    // REV HD Hex + UltraPlanetary 5:1.
-    public static double TICKS_PER_TURRET_REV = 720;
-
-    public static double TURRET_KP = 0.025;
+    public static double TURRET_KP = 0.02;
     public static double TURRET_MAX_POWER = 0.55;
     public static double TURRET_MIN_POWER = 0.10;
     public static double TURRET_TOLERANCE_DEG = 1.0;
 
-    // Feedforward da torre.
     public static double TURRET_HEADING_FEEDFORWARD = 0.012;
     public static double TURRET_MAX_FEEDFORWARD = 0.45;
     public static double TURRET_FEEDFORWARD_SIGN = 1.0;
 
     public static double HEADING_SIGN = 1.0;
 
-    public static double TURRET_ZERO_OFFSET_DEG = 0.0;
+    public static double TURRET_ZERO_OFFSET_DEG = -70.0;
 
     public static double TURRET_MIN_ANGLE = -150.0;
     public static double TURRET_MAX_ANGLE = 150.0;
@@ -85,19 +70,13 @@ public class TesteTorre extends LinearOpMode {
 
     public static double TURRET_TEST_POWER = 0.20;
 
-    // =====================================================
-    // ESTADO DO PID DE HEADING
-    // =====================================================
-
+    // PID HEADING
     private double targetHeading = 0.0;
     private double integralSum = 0.0;
     private double previousError = 0.0;
     private long lastTime = 0;
 
-    // =====================================================
-    // ESTADO DA TORRE
-    // =====================================================
-
+    // TORRE
     private int turretZeroTicks = 0;
     private boolean previousY = false;
     private boolean previousStart = false;
@@ -119,15 +98,10 @@ public class TesteTorre extends LinearOpMode {
     private double distanceToA = 0.0;
     private double distanceToB = 0.0;
 
-    // Feedforward.
     private double previousRobotHeading = 0.0;
     private double robotAngularVelocity = 0.0;
     private double turretFeedforward = 0.0;
     private long headingLastTime = 0;
-
-    // =====================================================
-    // INICIO
-    // =====================================================
 
     @Override
     public void runOpMode() {
@@ -144,13 +118,11 @@ public class TesteTorre extends LinearOpMode {
 
         dashboard = FtcDashboard.getInstance();
 
-        // Direcao dos motores.
         fl.setDirection(DcMotorSimple.Direction.REVERSE);
         fr.setDirection(DcMotorSimple.Direction.REVERSE);
         bl.setDirection(DcMotorSimple.Direction.FORWARD);
         br.setDirection(DcMotorSimple.Direction.FORWARD);
 
-        // Freio.
         fl.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         fr.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         bl.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -162,7 +134,7 @@ public class TesteTorre extends LinearOpMode {
         pinpoint.update();
 
         telemetry.addLine("Field-centric + torre");
-        telemetry.addLine("Verifique os sentidos dos motores.");
+        telemetry.addLine("START: definir posicao X=133 Y=9");
         telemetry.update();
 
         waitForStart();
@@ -183,16 +155,31 @@ public class TesteTorre extends LinearOpMode {
 
             pinpoint.update();
 
-            // START redefine a frente do robo.
+            // START define a posicao inicial do robo no campo.
             boolean startPressed = gamepad1.start;
 
             if (startPressed && !previousStart) {
 
-                pinpoint.setHeading(0.0, AngleUnit.DEGREES);
+                // POSICAO INICIAL DEFINIDA PELO START
+                pinpoint.setPosition(new Pose2D(
+                        DistanceUnit.INCH,
+                        133.0,
+                        9.0,
+                        AngleUnit.DEGREES,
+                        0.0
+                ));
 
+                pinpoint.update();
+
+                // Reinicia a referencia do PID de heading.
                 targetHeading = 0.0;
                 integralSum = 0.0;
                 previousError = 0.0;
+
+                // Reinicia a medicao de velocidade angular.
+                previousRobotHeading = 0.0;
+                robotAngularVelocity = 0.0;
+                headingLastTime = System.nanoTime();
             }
 
             previousStart = startPressed;
@@ -215,9 +202,7 @@ public class TesteTorre extends LinearOpMode {
         torre.setPower(0);
     }
 
-    // =====================================================
-    // FIELD-CENTRIC COM PID DE HEADING
-    // =====================================================
+    // FIELD CENTRIC COM PID DE HEADING
 
     public void driveFieldCentric(double headingDeg) {
 
@@ -296,16 +281,16 @@ public class TesteTorre extends LinearOpMode {
         }
 
         double flPower =
-                forwardRobot - strafeRobot + turn;
-
-        double frPower =
                 forwardRobot + strafeRobot + turn;
 
+        double frPower =
+                forwardRobot - strafeRobot + turn;
+
         double blPower =
-                forwardRobot + strafeRobot - turn;
+                forwardRobot - strafeRobot - turn;
 
         double brPower =
-                forwardRobot - strafeRobot - turn;
+                forwardRobot + strafeRobot - turn;
 
         double denominator = Math.max(
                 1.0,
@@ -319,13 +304,10 @@ public class TesteTorre extends LinearOpMode {
         br.setPower((brPower / denominator) * DRIVE_SPEED);
     }
 
-    // =====================================================
     // CONTROLE DA TORRE
-    // =====================================================
 
     public void controlTurret(double headingDeg) {
 
-        // Mede a velocidade angular do robo.
         long headingNow = System.nanoTime();
 
         double headingDt =
@@ -348,7 +330,7 @@ public class TesteTorre extends LinearOpMode {
 
         boolean autoAim = gamepad1.left_bumper;
 
-        // Y zera a referencia do encoder da torre.
+        // Y redefine a referencia do encoder da torre.
         if (gamepad1.y && !previousY) {
             turretZeroTicks = torre.getCurrentPosition();
         }
@@ -385,20 +367,11 @@ public class TesteTorre extends LinearOpMode {
             return;
         }
 
-        // =================================================
         // POSICAO DO ROBO
-        // =================================================
-
         double robotX = pinpoint.getPosX(DistanceUnit.INCH);
-
-        // Corrige o eixo Y.
-        // Agora Y positivo significa andar para frente/subir.
         double robotY = pinpoint.getPosY(DistanceUnit.INCH);
 
-        // =================================================
         // DISTANCIA AOS DOIS PONTOS
-        // =================================================
-
         distanceToA = Math.hypot(
                 TARGET_A_X - robotX,
                 TARGET_A_Y - robotY);
@@ -407,54 +380,36 @@ public class TesteTorre extends LinearOpMode {
                 TARGET_B_X - robotX,
                 TARGET_B_Y - robotY);
 
-        // =================================================
-        // SELECAO DO LADO A OU B
-        // =================================================
-
-        // Y menor que 70: ponto A.
-        // Y igual ou maior que 70: ponto B.
-
         if (robotY < TARGET_SIDE_SWITCH_Y) {
-
             activeTargetX = TARGET_A_X;
             activeTargetY = TARGET_A_Y;
-
             activeTargetSide = "A";
-
         } else {
-
             activeTargetX = TARGET_B_X;
             activeTargetY = TARGET_B_Y;
-
             activeTargetSide = "B";
         }
 
-        // =================================================
-        // CALCULO DO ANGULO DA TORRE
-        // =================================================
-
-        deltaX = activeTargetX - robotX;
-        deltaY = activeTargetY - robotY * -1;
+        deltaX = activeTargetX - robotX * -1;
+        deltaY = activeTargetY - robotY;
 
         targetBearingField = Math.toDegrees(
-                Math.atan2(deltaY, deltaX));
+                Math.atan2(deltaY, deltaX)
+        );
 
         turretTargetAngle = normalizeAngle(
                 targetBearingField
                         - (headingDeg * HEADING_SIGN)
-                        + TURRET_ZERO_OFFSET_DEG);
-
-        // Limites mecanicos.
+                        + TURRET_ZERO_OFFSET_DEG
+        );
+        // LIMITES MECANICOS
         turretTargetAngle = Math.max(
                 TURRET_MIN_ANGLE,
                 Math.min(TURRET_MAX_ANGLE, turretTargetAngle));
 
         turretError = turretTargetAngle - turretCurrentAngle;
 
-        // =================================================
         // PID + FEEDFORWARD
-        // =================================================
-
         double pidOutput = TURRET_KP * turretError;
 
         turretFeedforward =
@@ -487,7 +442,7 @@ public class TesteTorre extends LinearOpMode {
             }
         }
 
-        // Protecao dos limites mecanicos.
+        // PROTECAO DOS LIMITES MECANICOS
         if ((turretCurrentAngle >= TURRET_MAX_ANGLE && output > 0)
                 || (turretCurrentAngle <= TURRET_MIN_ANGLE && output < 0)) {
 
@@ -499,15 +454,11 @@ public class TesteTorre extends LinearOpMode {
         torre.setPower(turretPower);
     }
 
-    // =====================================================
     // TELEMETRIA
-    // =====================================================
 
     public void sendTelemetry(double headingDeg) {
 
         double robotX = pinpoint.getPosX(DistanceUnit.INCH);
-
-        // Mesmo sentido de Y usado no calculo da torre.
         double robotY = -pinpoint.getPosY(DistanceUnit.INCH);
 
         telemetry.addLine("=== FIELD-CENTRIC ===");
@@ -518,7 +469,7 @@ public class TesteTorre extends LinearOpMode {
         telemetry.addData("Posicao X", "%.2f in", robotX);
         telemetry.addData("Posicao Y", "%.2f in", robotY);
 
-        telemetry.addData("START: redefinir frente", gamepad1.start);
+        telemetry.addData("START: definir X=133 Y=9", gamepad1.start);
 
         telemetry.addLine("=== SELECAO DOS ALVOS ===");
 
@@ -590,10 +541,7 @@ public class TesteTorre extends LinearOpMode {
 
         telemetry.update();
 
-        // =================================================
         // FTC DASHBOARD
-        // =================================================
-
         TelemetryPacket packet = new TelemetryPacket();
 
         packet.put("Heading", headingDeg);
@@ -632,9 +580,7 @@ public class TesteTorre extends LinearOpMode {
         dashboard.sendTelemetryPacket(packet);
     }
 
-    // =====================================================
     // UTILITARIOS
-    // =====================================================
 
     public double getHeading() {
 

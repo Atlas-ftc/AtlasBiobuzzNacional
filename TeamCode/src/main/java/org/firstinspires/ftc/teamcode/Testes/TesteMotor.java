@@ -21,14 +21,14 @@ public class TesteMotor extends LinearOpMode {
     private DcMotorEx shooter, intake, transfer;
 
     // Configurações pelo FTC Dashboard
-    public static double SHOOTER_VELOCITY = 1210;
-    public static double INTAKE_VELOCITY = 0.4;
-    public static double TRANSFER_VELOCITY = 0.5;
+    public static double SHOOTER_VELOCITY = 1170;
+    public static double INTAKE_VELOCITY = 0.5;
+    public static double TRANSFER_VELOCITY = 0.3;
     // Coeficientes PIDF iniciais
-    public static double P = 121.0;
+    public static double P = 123.0;
     public static double I = 0.1;
     public static double D = 123.0;
-    public static double F = 15;
+    public static double F = 13;
 
     private PIDFCoefficients pidf;
 

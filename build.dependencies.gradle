@@ -1,10 +1,19 @@
+
 repositories {
     mavenCentral()
     google()
-    maven { url = 'https://maven.brott.dev/' }
-    maven { url = 'https://repo.dairy.foundation/releases' }
+
+    maven {
+        url = 'https://maven.brott.dev/'
+    }
+
+    maven {
+        url = 'https://repo.dairy.foundation/releases/'
+    }
 }
+
 dependencies {
+    // FTC SDK
     implementation 'org.firstinspires.ftc:Inspection:12.0.0'
     implementation 'org.firstinspires.ftc:Blocks:12.0.0'
     implementation 'org.firstinspires.ftc:RobotCore:12.0.0'
@@ -13,9 +22,26 @@ dependencies {
     implementation 'org.firstinspires.ftc:Hardware:12.0.0'
     implementation 'org.firstinspires.ftc:FtcCommon:12.0.0'
     implementation 'org.firstinspires.ftc:Vision:12.0.0'
+
+    // Android
     implementation 'androidx.appcompat:appcompat:1.2.0'
+
+    // FTC Dashboard
     implementation 'com.acmerobotics.dashboard:dashboard:0.6.0'
-    implementation 'com.pedropathing:ftc:2.1.2'
+
+    // PedroPathing 3.0.2
+    implementation 'com.pedropathing:core:3.0.2'
+    implementation 'com.pedropathing:revhub:3.0.2'
+
+// PedroPathing Tuning
+    implementation 'com.pedropathing:tuning:1.0.0'
+
+    // PedroPathing Telemetry
+    implementation 'com.pedropathing:telemetry:1.0.0'
+
+    // Ivy
+    implementation 'com.pedropathing.ivy:pedro:1.1.1'
+
+    // Wintech
     implementation 'io.github.ferreirovskizz:wintechlib:1.0.4'
 }
-
