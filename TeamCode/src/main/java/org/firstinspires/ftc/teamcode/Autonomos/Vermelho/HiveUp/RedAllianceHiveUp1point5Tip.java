@@ -12,13 +12,13 @@ import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 
+import org.firstinspires.ftc.teamcode.Mecanismos.Esperas;
 import org.firstinspires.ftc.teamcode.Mecanismos.MecanismosTimer;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -27,6 +27,7 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
 
     private Follower follower;
     private MecanismosTimer mecanismos;
+    private Esperas esperas;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -52,6 +53,16 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
     private static final double TEMPO_LANCAMENTO = 2.2;
 
     // ==============================
+    // TIMEOUTS (em segundos)
+    // ==============================
+    // Tempo máximo que o autônomo espera em cada etapa antes de seguir em frente.
+    // TIMEOUT_PATH: meçam o tempo real de cada path e usem ~50% a mais.
+    private static final double TIMEOUT_PATH = 6.0;
+    private static final double TIMEOUT_SHOOTER = 1.5;
+    private static final double TIMEOUT_LANCAMENTO = TEMPO_LANCAMENTO + 2.5;
+    private static final double TIMEOUT_TORRE = 2.5;
+
+    // ==============================
     // PATHS COM MECANISMOS
     // ==============================
 
@@ -61,13 +72,13 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
 
                 instant(() -> mecanismos.shooterLigar()),
 
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
-                waitUntil(() -> mecanismos.shooterNaVelocidade()),
+                esperas.esperarAte("shooter", () -> mecanismos.shooterNaVelocidade(), TIMEOUT_SHOOTER),
 
                 instant(() -> mecanismos.lancamento(TEMPO_LANCAMENTO)),
 
-                waitUntil(() -> mecanismos.lancamentoFinalizado()),
+                esperas.esperarAte("lancamento", () -> mecanismos.lancamentoFinalizado(), TIMEOUT_LANCAMENTO),
 
                 instant(() -> mecanismos.shooterDesligar())
         );
@@ -83,7 +94,7 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
                 instant(() -> mecanismos.abaixarFlor()),
 
                 // Faz o Path
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Liga intake e transfer depois do Path
                 instant(() -> mecanismos.intakeContinuo()),
@@ -104,15 +115,15 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
 
                 instant(() -> mecanismos.shooterLigar()),
 
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 instant(() -> mecanismos.pararIntake()),
 
-                waitUntil(() -> mecanismos.shooterNaVelocidade()),
+                esperas.esperarAte("shooter", () -> mecanismos.shooterNaVelocidade(), TIMEOUT_SHOOTER),
 
                 instant(() -> mecanismos.lancamento(TEMPO_LANCAMENTO)),
 
-                waitUntil(() -> mecanismos.lancamentoFinalizado()),
+                esperas.esperarAte("lancamento", () -> mecanismos.lancamentoFinalizado(), TIMEOUT_LANCAMENTO),
 
                 instant(() -> mecanismos.shooterDesligar())
         );
@@ -126,7 +137,7 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
                 instant(() -> mecanismos.intakeContinuo()),
 
                 // Executa o caminho
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Desliga intake e transfer
                 instant(() -> mecanismos.pararIntake())
@@ -141,7 +152,7 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
                 instant(() -> mecanismos.levantarFlor()),
 
                 // Executa o caminho de estacionamento
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Garante que intake e transfer estejam desligados
                 instant(() -> mecanismos.pararIntake())
@@ -209,6 +220,9 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
                 Flower1
         );
 
+        // Esperas com limite de tempo (timeouts)
+        esperas = new Esperas(follower, mecanismos);
+
         telemetry.addLine("Autonomo pronto!");
         telemetry.update();
 
@@ -255,6 +269,11 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
             telemetry.addData(
                     "Lancamento finalizado",
                     mecanismos.lancamentoFinalizado()
+            );
+
+            telemetry.addData(
+                    "Ultimo timeout",
+                    mecanismos.ultimoTimeout()
             );
 
             telemetry.update();
