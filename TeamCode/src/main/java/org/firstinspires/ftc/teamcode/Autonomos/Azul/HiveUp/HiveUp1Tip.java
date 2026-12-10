@@ -98,7 +98,7 @@ public class HiveUp1Tip extends LinearOpMode {
         );
     }
 
-    // ==============================
+    // ==============================oi
     // ROTINA AUTÔNOMA
     // ==============================
 
