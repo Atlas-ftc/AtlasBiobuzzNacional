@@ -47,7 +47,9 @@ public class HiveUp1point5Tip extends LinearOpMode {
     private final Pose point3 = poseFactory.of(112.2007, 23.1671, 136);
     private final Pose point3Control1 = poseFactory.of(97, 53, 136);
 
-    private final Pose point4Start = poseFactory.of(112.2007, 20.1671, 136);
+    // Emenda: começa exatamente onde o path anterior termina (point3).
+    // Antes era poseFactory.of(112.2007, 20.1671, 136).
+    private final Pose point4Start = point3;
     private final Pose point4 = poseFactory.of(128.13, 45.34, 180);
 
     // Tempo do lançamento em segundos

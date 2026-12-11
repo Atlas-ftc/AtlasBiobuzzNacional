@@ -41,14 +41,18 @@ public class RedAllianceHiveUp2Tips extends LinearOpMode {
     private final Pose point2Start = poseFactory.of(82.4914, 11.761, 270);
     private final Pose point2 = poseFactory.of(112.6115, 14.2227, 0);
 
-    private final Pose point3Start = poseFactory.of(112.6115, 14.2227, 90);
+    // Emenda: começa exatamente onde o path anterior termina (point2).
+    // Antes era poseFactory.of(112.6115, 14.2227, 90).
+    private final Pose point3Start = point2;
     private final Pose point3 = poseFactory.of(132.2007, 18.5319, 0);
 
     private final Pose point4Start = poseFactory.of(132.2007, 18.5319, 0);
     private final Pose point4 = poseFactory.of(112.008, 126.1671, 136);
     private final Pose point4Control1 = poseFactory.of(104.3589, 31.45, 0);
 
-    private final Pose point5Start = poseFactory.of(112.008, 126.1671, 138);
+    // Emenda: começa exatamente onde o path anterior termina (point4).
+    // Antes era poseFactory.of(112.008, 126.1671, 138).
+    private final Pose point5Start = point4;
     private final Pose point5 = poseFactory.of(124.2175, 92.3849, 0);
     private final Pose point5Control1 = poseFactory.of(107.5719, 95.753, 0);
 
@@ -56,7 +60,9 @@ public class RedAllianceHiveUp2Tips extends LinearOpMode {
     private final Pose point6 = poseFactory.of(112.3914, 126.1671, 138);
     private final Pose point6Control1 = poseFactory.of(100.5229, 99.0023, 0);
 
-    private final Pose point7Start = poseFactory.of(112.3914, 126.1671, 136);
+    // Emenda: começa exatamente onde o path anterior termina (point6).
+    // Antes era poseFactory.of(112.3914, 126.1671, 136).
+    private final Pose point7Start = point6;
     private final Pose point7 = poseFactory.of(127.4962, 51.9327, 180);
 
     // Tempo do lançamento em segundos

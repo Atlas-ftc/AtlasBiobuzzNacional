@@ -39,7 +39,9 @@ public class HiveUp1Tip extends LinearOpMode {
     private final Pose path1 = poseFactory.of(82.4914, 130.761, 270);
 
     // Path 2: estacionamento
-    private final Pose point2Start = poseFactory.of(82.4914, 114.761, 270);
+    // Emenda: começa exatamente onde o path anterior termina (path1).
+    // Antes era poseFactory.of(82.4914, 114.761, 270).
+    private final Pose point2Start = path1;
     private final Pose point2 = poseFactory.of(126.7063, 20.2956, 0);
     private final Pose point2Control1 = poseFactory.of(118.8885, 128.5813, 180);
 

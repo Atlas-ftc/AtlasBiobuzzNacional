@@ -52,7 +52,9 @@ public class RedAllianceHiveDown1Tip extends LinearOpMode {
     private final Pose point5 = poseFactory.of(61.193, 132.4032, 270);
     private final Pose point5Control1 = poseFactory.of(59.41, 114.71, 270);
 
-    private final Pose point6Start = poseFactory.of(61.193, 132.4032, 90);
+    // Emenda: começa exatamente onde o path anterior termina (point5).
+    // Antes era poseFactory.of(61.193, 132.4032, 90).
+    private final Pose point6Start = point5;
     private final Pose point6 = poseFactory.of(16.7063, 127.2956, 0);
 
     // Tempo do lançamento em segundos
