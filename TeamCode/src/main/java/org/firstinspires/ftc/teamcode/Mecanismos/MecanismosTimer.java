@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
+import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
+
 @Config
 public class MecanismosTimer {
 
@@ -38,6 +40,12 @@ public class MecanismosTimer {
     // (Com a roda funcionando, em 0,5 s ela já passa de ~500 ticks/s.)
     public static double ENCODER_TEMPO_DETECCAO = 0.5;
     public static double ENCODER_VELOCIDADE_MINIMA = 40.0;
+
+    // Controle novo do shooter (FF + LQR + integral lenta + bateria).
+    // DESLIGADO até ser testado no robô (TesteShooterControle, modo 3).
+    // Mude no Dashboard ANTES de dar INIT no autônomo: a escolha é feita no init.
+    // Os ganhos ficam no Dashboard em "ShooterControlado".
+    public static boolean USAR_SHOOTER_CONTROLADO = false;
 
     // Posições dos servos das flores
     public static double FLOWER_ABAIXADA = -0.1;
@@ -88,6 +96,9 @@ public class MecanismosTimer {
     private boolean encoderShooterFalhou = false;
     private double potenciaSemEncoder = 0;
     private int ciclosDesdeLeituraTensao = 0;
+
+    // Controle novo (null = usando o PIDF do hub)
+    private ShooterControlado controlado = null;
 
     // ==============================
     // ESTADOS
@@ -212,10 +223,21 @@ public class MecanismosTimer {
     // Sem ele, o cálculo usa 12 V.
     public void setSensorTensao(VoltageSensor sensor) {
         this.sensorTensao = sensor;
+
+        // O ShooterControlado precisa do sensor de tensão, por isso nasce aqui
+        if (USAR_SHOOTER_CONTROLADO && controlado == null) {
+            controlado = new ShooterControlado(shooter, sensor);
+        }
+    }
+
+    // true se o shooter está usando o ShooterControlado
+    public boolean usandoShooterControlado() {
+        return controlado != null;
     }
 
     // true se o encoder do shooter falhou e estamos usando potência direta
     public boolean encoderShooterFalhou() {
+        if (controlado != null) return controlado.encoderFalhou();
         return encoderShooterFalhou;
     }
 
@@ -224,6 +246,16 @@ public class MecanismosTimer {
     private void comandarShooter(double velocidade) {
 
         shooterTargetVelocity = velocidade;
+
+        // Controle novo: ele cuida de tudo (inclusive da falha do encoder)
+        if (controlado != null) {
+            controlado.setAlvo(velocidade);
+
+            // Desligar vale na hora (o pararTudo() roda depois do loop,
+            // quando o update() não é mais chamado)
+            if (velocidade == 0) controlado.update();
+            return;
+        }
 
         boolean ligar = velocidade != 0;
 
@@ -309,6 +341,10 @@ public class MecanismosTimer {
     // ==============================
 
     public boolean shooterNaVelocidade() {
+
+        if (controlado != null) {
+            return controlado.pronto();
+        }
 
         // Sem encoder não dá para medir a roda: consideramos que ela está
         // pronta depois de 3 constantes de tempo (~95% da velocidade)
@@ -545,7 +581,11 @@ public class MecanismosTimer {
     public void update() {
 
         // Detecta falha do encoder do shooter / corrige pela bateria
-        atualizarShooterSemEncoder();
+        if (controlado != null) {
+            controlado.update();
+        } else {
+            atualizarShooterSemEncoder();
+        }
 
         // Intake + transfer temporizados
         if (intakeAtivo &&

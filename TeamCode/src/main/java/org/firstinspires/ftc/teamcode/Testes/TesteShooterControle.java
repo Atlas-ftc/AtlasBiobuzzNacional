@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -27,13 +28,16 @@ import java.util.Locale;
  *   Modo 0: PIDF do hub (o que o TeleOp usa hoje: setVelocity)
  *   Modo 1: Feedforward + P manual
  *   Modo 2: Feedforward + LQR (ganho K calculado a partir do modelo)
+ *   Modo 3: ShooterControlado (FF + LQR + integral lenta + bateria + falha do encoder)
+ *           - a classe que vai para o codigo de competicao. Parametros no
+ *           Dashboard em "ShooterControlado".
  *
  * Os modos 1 e 2 usam compensacao de bateria. Os parametros vem do
  * IdentificacaoShooter (08/12/2026): kS = 0.115, kV = 0.0004156, tau = 0.786 s.
  *
  * CONTROLES (gamepad1):
  *   A (segurar)      = shooter ligado
- *   DPAD esq/dir     = troca o modo (0, 1, 2)
+ *   DPAD esq/dir     = troca o modo (0, 1, 2, 3)
  *   DPAD cima/baixo  = alvo +50 / -50 ticks/s
  *   X                = intake + transfer (alimentar, sempre)
  *   RB (segurar)     = alimentar SO quando o shooter estiver PRONTO
@@ -83,10 +87,12 @@ public class TesteShooterControle extends LinearOpMode {
 
     public static double INTAKE_POT = 0.7;
 
-    private static final String[] NOMES = {"0 PIDF hub", "1 FF + P", "2 FF + LQR"};
+    private static final String[] NOMES = {"0 PIDF hub", "1 FF + P", "2 FF + LQR", "3 ShooterControlado"};
+    private static final int N_MODOS = NOMES.length;
 
     private DcMotorEx shooter, intake, transfer;
     private VoltageSensor bateria;
+    private ShooterControlado controlado;   // modo 3
     private FileWriter csv;
 
     private int modo = 2;
@@ -95,12 +101,12 @@ public class TesteShooterControle extends LinearOpMode {
     private double hubCalcP = -1, hubCalcI = -1, hubCalcD = -1, hubCalcF = -1;
 
     // estatisticas por modo
-    private final int[] nDisparos = new int[3];
-    private final double[] somaQueda = new double[3];
-    private final double[] somaRecup = new double[3];
-    private final int[] nRecup = new int[3];
-    private final int[] acertos = new int[3];
-    private final int[] erros = new int[3];
+    private final int[] nDisparos = new int[N_MODOS];
+    private final double[] somaQueda = new double[N_MODOS];
+    private final double[] somaRecup = new double[N_MODOS];
+    private final int[] nRecup = new int[N_MODOS];
+    private final int[] acertos = new int[N_MODOS];
+    private final int[] erros = new int[N_MODOS];
 
     @Override
     public void runOpMode() {
@@ -148,14 +154,14 @@ public class TesteShooterControle extends LinearOpMode {
             double agora = relogio.seconds();
 
             // ---------------- botoes ----------------
-            if (gamepad1.dpad_right && !prevDir) { modo = (modo + 1) % 3; aplicarModoNoMotor(); }
-            if (gamepad1.dpad_left && !prevEsq) { modo = (modo + 2) % 3; aplicarModoNoMotor(); }
+            if (gamepad1.dpad_right && !prevDir) { modo = (modo + 1) % N_MODOS; aplicarModoNoMotor(); }
+            if (gamepad1.dpad_left && !prevEsq) { modo = (modo + N_MODOS - 1) % N_MODOS; aplicarModoNoMotor(); }
             if (gamepad1.dpad_up && !prevCima) ALVO += 50;
             if (gamepad1.dpad_down && !prevBaixo) ALVO = Math.max(0, ALVO - 50);
             prevDir = gamepad1.dpad_right; prevEsq = gamepad1.dpad_left;
             prevCima = gamepad1.dpad_up; prevBaixo = gamepad1.dpad_down;
             if (gamepad1.y) {
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < N_MODOS; i++) {
                     nDisparos[i] = 0; somaQueda[i] = 0; somaRecup[i] = 0; nRecup[i] = 0;
                     acertos[i] = 0; erros[i] = 0;
                 }
@@ -179,6 +185,14 @@ public class TesteShooterControle extends LinearOpMode {
             if (modo == 0) {
                 atualizarPidfHub();
                 shooter.setVelocity(alvo);
+            } else if (modo == 3) {
+                controlado.setAlvo(alvo);
+                controlado.update();
+                potencia = controlado.getPotencia();
+                if (ligado) {
+                    ff = ShooterControlado.KS + ShooterControlado.KV * alvo;
+                    fb = potencia * controlado.getTensao() / 12.0 - ff;   // LQR + integral
+                }
             } else {
                 if (ligado) {
                     ff = KS + KV * alvo;
@@ -263,10 +277,14 @@ public class TesteShooterControle extends LinearOpMode {
                 telemetry.addData("FF / FB / potencia", "%.3f / %.3f / %.3f", ff, fb, potencia);
             }
             if (modo == 2) telemetry.addData("K do LQR", "%.5f (tol %.0f)", K, LQR_TOL_ERRO);
+            if (modo == 3) {
+                telemetry.addData("Integral lenta", "%.4f", controlado.getIntegral());
+                telemetry.addData("Encoder falhou", controlado.encoderFalhou());
+            }
             telemetry.addData("Ultimo disparo", "queda %.0f ticks/s, recuperou em %.2f s", ultQueda, ultRecup);
             telemetry.addData("ALVO (igual em todos os modos!)", "%.0f ticks/s", ALVO);
             telemetry.addLine("--- por modo: queda | recuperacao | disparos | acertos ---");
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < N_MODOS; i++) {
                 telemetry.addData(NOMES[i], "%s | %s | %d | %d/%d",
                         nRecup[i] > 0 ? String.format(Locale.US, "%.0f", somaQueda[i] / nRecup[i]) : "-",
                         nRecup[i] > 0 ? String.format(Locale.US, "%.2f s", somaRecup[i] / nRecup[i]) : "-",
@@ -288,6 +306,9 @@ public class TesteShooterControle extends LinearOpMode {
             shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
             hubCalcP = -1;   // forca reenviar o PIDF
             atualizarPidfHub();
+        } else if (modo == 3) {
+            // Novo a cada entrada no modo 3 (o construtor configura o motor)
+            controlado = new ShooterControlado(shooter, bateria);
         } else {
             shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         }

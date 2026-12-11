@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
 
 @Config
 @TeleOp(name = "TeleOpBiobuzz", group = "TeleOp")
@@ -172,6 +173,13 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  private double shooterTargetVelocity = 0.0;
 
+ // Controle novo do shooter (FF + LQR + integral lenta + bateria).
+ // DESLIGADO até ser testado no robô (TesteShooterControle, modo 3).
+ // Mude no Dashboard ANTES de dar INIT: a escolha é feita no init.
+ public static boolean USAR_SHOOTER_CONTROLADO = false;
+
+ private ShooterControlado controlado = null;   // null = PIDF do hub
+
  // =====================================================
  // INICIO
  // =====================================================
@@ -215,6 +223,11 @@ public class TeleOpBiobuzz extends LinearOpMode {
   transfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
   shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+  if (USAR_SHOOTER_CONTROLADO) {
+   controlado = new ShooterControlado(
+           shooter, hardwareMap.voltageSensor.iterator().next());
+  }
 
   pinpoint.update();
 
@@ -584,17 +597,17 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
    turretPresetOffset = TURRET_DPAD_UP;
    selectedTurretPreset = "D-pad cima (180 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadLeft) {
 
    turretPresetOffset = TURRET_DPAD_LEFT;
    selectedTurretPreset = "D-pad esquerda (+150 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadRight) {
 
    turretPresetOffset = TURRET_DPAD_RIGHT;
    selectedTurretPreset = "D-pad direita (-150 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (gamepad2.x) {
 
    turretPresetOffset = TURRET_ANGLE_X;
@@ -1031,6 +1044,11 @@ public class TeleOpBiobuzz extends LinearOpMode {
   telemetry.addData("Velocidade atual", "%.1f ticks/s", velocidadeAtual);
   telemetry.addData("Erro shooter", "%.1f ticks/s", erroShooter);
   telemetry.addData("PIDF P/I/D/F", "%.2f / %.2f / %.2f / %.2f", P, I, D, F);
+  telemetry.addData("Shooter controlado", controlado != null);
+  if (controlado != null) {
+   telemetry.addData("Integral lenta", "%.4f", controlado.getIntegral());
+   telemetry.addData("Encoder shooter falhou", controlado.encoderFalhou());
+  }
 
   telemetry.update();
 
@@ -1159,12 +1177,21 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   // Antes o PIDF era enviado ao hub em TODO ciclo, o que gasta tempo de
   // comunicação. Agora só é enviado quando P, I, D ou F mudam (Dashboard).
-  aplicarPidfSeMudou();
+  if (controlado != null) {
 
-  if (shooterEnabled) {
-   shooter.setVelocity(shooterTargetVelocity);
+   // Controle novo: calcula a potência a cada ciclo
+   controlado.setAlvo(shooterEnabled ? shooterTargetVelocity : 0.0);
+   controlado.update();
+
   } else {
-   shooter.setVelocity(0.0);
+
+   aplicarPidfSeMudou();
+
+   if (shooterEnabled) {
+    shooter.setVelocity(shooterTargetVelocity);
+   } else {
+    shooter.setVelocity(0.0);
+   }
   }
 
   if (intakeEnabled) {
