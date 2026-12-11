@@ -164,6 +164,12 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  private PIDFCoefficients pidf;
 
+ // Últimos valores enviados ao hub (NaN = ainda não enviou)
+ private double pidfEnviadoP = Double.NaN;
+ private double pidfEnviadoI = Double.NaN;
+ private double pidfEnviadoD = Double.NaN;
+ private double pidfEnviadoF = Double.NaN;
+
  private double shooterTargetVelocity = 0.0;
 
  // =====================================================
@@ -1107,6 +1113,29 @@ public class TeleOpBiobuzz extends LinearOpMode {
  }
 
  // =====================================================
+ // PIDF DO SHOOTER (só envia quando muda)
+ // =====================================================
+
+ private void aplicarPidfSeMudou() {
+
+  if (P == pidfEnviadoP && I == pidfEnviadoI
+          && D == pidfEnviadoD && F == pidfEnviadoF) {
+   return;
+  }
+
+  pidf = new PIDFCoefficients(P, I, D, F);
+
+  shooter.setPIDFCoefficients(
+          DcMotor.RunMode.RUN_USING_ENCODER,
+          pidf);
+
+  pidfEnviadoP = P;
+  pidfEnviadoI = I;
+  pidfEnviadoD = D;
+  pidfEnviadoF = F;
+ }
+
+ // =====================================================
  // INTAKE, TRANSFER E SHOOTER
  // =====================================================
 
@@ -1128,11 +1157,9 @@ public class TeleOpBiobuzz extends LinearOpMode {
    shooterTargetVelocity = 1190.0;
   }
 
-  pidf = new PIDFCoefficients(P, I, D, F);
-
-  shooter.setPIDFCoefficients(
-          DcMotor.RunMode.RUN_USING_ENCODER,
-          pidf);
+  // Antes o PIDF era enviado ao hub em TODO ciclo, o que gasta tempo de
+  // comunicação. Agora só é enviado quando P, I, D ou F mudam (Dashboard).
+  aplicarPidfSeMudou();
 
   if (shooterEnabled) {
    shooter.setVelocity(shooterTargetVelocity);
