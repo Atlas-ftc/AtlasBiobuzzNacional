@@ -35,8 +35,14 @@ import java.util.Locale;
  *   A = TESTE SUSPENSO  (robo apoiado, RODAS NO AR!): cada roda sozinha a 100% por 2 s,
  *       depois as quatro juntas. Mede rotacao e corrente de cada roda.
  *       -> As 4 devem dar quase o mesmo. Roda mais lenta ou com corrente maior = ATRITO.
- *   B = NO CHAO: comando "frente" a 100%   (precisa de ~2,5 m livres a frente)
- *   X = NO CHAO: comando "lado" a 100%     (precisa de ~2,5 m livres ao lado)
+ *   B = NO CHAO: FRENTE a 100%  (= "strafeRobot" do TeleOp)
+ *   X = NO CHAO: LADO a 100%    (= "forwardRobot" do TeleOp)
+ *       Por que trocado: no TeleOp, forwardField = left_stick_x e
+ *       strafeField = left_stick_y, entao "forwardRobot" anda de LADO e
+ *       "strafeRobot" anda para FRENTE (visto no teste de 10/12). O piloto nao
+ *       percebe porque os sticks tambem estao trocados. Aqui usamos o comando
+ *       que de fato faz o robo andar na direcao do nome do botao.
+ *       Deixe ~2,5 m LIVRES EM TODAS AS DIRECOES.
  *   Y = NO CHAO: giro no lugar a 100%
  *       Os comandos usam a MESMA mixagem e direcoes do TeleOpBiobuzz.
  *       Mede velocidade maxima, tempo de aceleracao, direcao real do movimento e
@@ -85,10 +91,10 @@ public class DiagnosticoLocomocao extends LinearOpMode {
         motores = new DcMotorEx[]{fl, fr, bl, br};
 
         // Mesmas direcoes do TeleOpBiobuzz
-        fl.setDirection(DcMotorSimple.Direction.REVERSE);
-        fr.setDirection(DcMotorSimple.Direction.REVERSE);
-        bl.setDirection(DcMotorSimple.Direction.FORWARD);
-        br.setDirection(DcMotorSimple.Direction.FORWARD);
+        fl.setDirection(DcMotorSimple.Direction.FORWARD);
+        fr.setDirection(DcMotorSimple.Direction.FORWARD);
+        bl.setDirection(DcMotorSimple.Direction.REVERSE);
+        br.setDirection(DcMotorSimple.Direction.REVERSE);
         for (DcMotorEx m : motores) {
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
@@ -119,11 +125,13 @@ public class DiagnosticoLocomocao extends LinearOpMode {
 
         while (opModeIsActive()) {
             if (gamepad1.a) testeSuspenso();
-            else if (gamepad1.b) testeChao("frente", 1, 0, 0, TEMPO_MAX_CHAO_S);
-            else if (gamepad1.x) testeChao("lado", 0, 1, 0, TEMPO_MAX_CHAO_S);
+            // testeChao(nome, forwardRobot, strafeRobot, giro, tempo) - nomes do TeleOp
+            else if (gamepad1.b) testeChao("frente", 0, 1, 0, TEMPO_MAX_CHAO_S);
+            else if (gamepad1.x) testeChao("lado", 1, 0, 0, TEMPO_MAX_CHAO_S);
             else if (gamepad1.y) testeChao("giro", 0, 0, 1, TEMPO_GIRO_S);
 
             telemetry.addLine("A = suspenso (RODAS NO AR) | B = frente | X = lado | Y = giro");
+            telemetry.addLine("No chao: 2,5 m livres em TODAS as direcoes!");
             telemetry.addData("Bateria (V)", "%.2f", bateria.getVoltage());
             telemetry.addLine("=== RESULTADOS (tire foto) ===");
             for (String r : resultados) telemetry.addLine(r);
@@ -187,6 +195,7 @@ public class DiagnosticoLocomocao extends LinearOpMode {
         List<Double> ts = new ArrayList<>(), xs = new ArrayList<>(), ys = new ArrayList<>(), hs = new ArrayList<>();
         ElapsedTime t = new ElapsedTime();
         double vBat = bateria.getVoltage();
+        double vMinBat = vBat;
 
         while (opModeIsActive() && t.seconds() < tempoMax) {
             for (LynxModule hub : hubs) hub.clearBulkCache();
@@ -195,6 +204,7 @@ public class DiagnosticoLocomocao extends LinearOpMode {
             double y = pinpoint.getPosY(DistanceUnit.INCH);
             double h = pinpoint.getHeading(AngleUnit.DEGREES);
             ts.add(t.seconds()); xs.add(x); ys.add(y); hs.add(h);
+            vMinBat = Math.min(vMinBat, bateria.getVoltage());
 
             if (Math.hypot(x - x0, y - y0) > DISTANCIA_MAX_POL) break;   // seguranca
 
@@ -243,8 +253,8 @@ public class DiagnosticoLocomocao extends LinearOpMode {
         double desvioHeading = normalizar(hs.get(n - 1) - h0);
 
         resultados.add(String.format(Locale.US,
-                "%s: vmax %.1f pol/s (%.0f%% da teorica) | 90%% em %.2f s | %.0f pol",
-                nome.toUpperCase(), vMax, 100 * vMax / vTeorica, t90, Math.hypot(dx, dy)));
+                "%s: vmax %.1f pol/s (%.0f%% da teorica) | 90%% em %.2f s | %.0f pol | bateria min %.2f V",
+                nome.toUpperCase(), vMax, 100 * vMax / vTeorica, t90, Math.hypot(dx, dy), vMinBat));
         resultados.add(String.format(Locale.US,
                 "   direcao real %.0f graus (0 = frente do robo) | girou sem querer %.1f graus",
                 direcao, desvioHeading));

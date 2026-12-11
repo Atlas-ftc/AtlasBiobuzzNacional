@@ -68,10 +68,12 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
     public static double TRAVA_TEMPO_MAX_S = 0.60;        // trava de qualquer jeito depois disso
 
     // ---------- 2. compensacao do strafe ----------
-    // O teste DiagnosticoLocomocao mostra qual eixo e o lento. 53,9/38,6 = 1,4 (Pedro).
+    // Diagnostico de 11/12 (3 baterias): forwardRobot = FRENTE fisica (~85 pol/s),
+    // strafeRobot = LADO fisico (~51 pol/s). O eixo lento e o strafeRobot.
+    // (O teste de 10/12 tinha indicado o contrario; aquele resultado estava errado.)
     public static boolean COMPENSAR_STRAFE = true;
-    public static double MULT_FORWARD_ROBOT = 1.0;        // multiplicador da variavel forwardRobot
-    public static double MULT_STRAFE_ROBOT = 1.3;         // multiplicador da variavel strafeRobot
+    public static double MULT_FORWARD_ROBOT = 1.0;        // eixo FRONTAL fisico
+    public static double MULT_STRAFE_ROBOT = 1.3;         // eixo LATERAL fisico (lento)
 
     // ---------- 3. prioridade para a translacao ----------
     public static boolean PRIORIZAR_TRANSLACAO = true;
@@ -165,13 +167,13 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
             velAngular = 0.7 * velAngular + 0.3 * w;     // filtro simples
 
             // ---------- botoes ----------
-            if (gamepad1.back && !prevBack) {
+            if (gamepad1.y && !prevBack) {
                 modoNovo = !modoNovo;
                 travado = true;
                 targetHeading = h;
                 medidaAnteriorPid = Double.NaN;
             }
-            prevBack = gamepad1.back;
+            prevBack = gamepad1.y;
 
             if (gamepad1.start && !prevStart) {
                 pinpoint.setHeading(0.0, AngleUnit.DEGREES);
