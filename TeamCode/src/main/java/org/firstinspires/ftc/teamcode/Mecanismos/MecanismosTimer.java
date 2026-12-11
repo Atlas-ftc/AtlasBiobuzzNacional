@@ -4,6 +4,7 @@ import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
@@ -24,6 +25,19 @@ public class MecanismosTimer {
     public static double I = 0.1;
     public static double D = 123.0;
     public static double F = 13.0;
+
+    // Proteção contra falha do encoder do shooter.
+    // Modelo medido com o IdentificacaoShooter (08-09/12/2026),
+    // potência equivalente a 12 V:  potência = kS + kV * velocidade
+    public static double SHOOTER_KS = 0.115;
+    public static double SHOOTER_KV = 0.0004156;
+    // Constante de tempo da roda (s): em 3 * tau ela chega a ~95% da velocidade
+    public static double SHOOTER_TAU = 0.786;
+    // Se o shooter está ligado há ENCODER_TEMPO_DETECCAO segundos e o encoder
+    // ainda lê menos que ENCODER_VELOCIDADE_MINIMA, concluímos que o encoder falhou.
+    // (Com a roda funcionando, em 0,5 s ela já passa de ~500 ticks/s.)
+    public static double ENCODER_TEMPO_DETECCAO = 0.5;
+    public static double ENCODER_VELOCIDADE_MINIMA = 40.0;
 
     // Posições dos servos das flores
     public static double FLOWER_ABAIXADA = -0.1;
@@ -66,6 +80,14 @@ public class MecanismosTimer {
     private double shooterDuration;
 
     private double shooterTargetVelocity = SHOOTER_VELOCITY;
+
+    // Proteção contra falha do encoder do shooter
+    private VoltageSensor sensorTensao = null;
+    private final ElapsedTime shooterLigadoTimer = new ElapsedTime();
+    private boolean shooterLigado = false;
+    private boolean encoderShooterFalhou = false;
+    private double potenciaSemEncoder = 0;
+    private int ciclosDesdeLeituraTensao = 0;
 
     // ==============================
     // ESTADOS
@@ -170,10 +192,130 @@ public class MecanismosTimer {
     }
 
     // ==============================
+    // PROTEÇÃO CONTRA FALHA DO ENCODER DO SHOOTER
+    // ==============================
+    //
+    // POR QUE ISSO EXISTE:
+    // O setVelocity() usa o encoder para medir a roda. Se o encoder falhar
+    // (cabo solto, por exemplo), a leitura fica em 0. O controle do hub acha
+    // que a roda está parada e aplica potência MÁXIMA (~2130 ticks/s), muito
+    // acima da faixa boa de acerto. E o shooterNaVelocidade() nunca fica true.
+    //
+    // O QUE FAZEMOS:
+    // Se o shooter está ligado há 0,5 s e o encoder ainda lê ~0, o encoder
+    // falhou. Aí trocamos para potência direta, calculada pelo modelo medido:
+    //     potência = (kS + kV * velocidade) * 12 V / tensão da bateria
+    // É menos preciso que com encoder (o modelo muda ~12% de um dia para o
+    // outro), mas fica perto da faixa boa em vez de ir para a potência máxima.
+
+    // Passe o sensor de tensão para compensar a bateria no modo sem encoder.
+    // Sem ele, o cálculo usa 12 V.
+    public void setSensorTensao(VoltageSensor sensor) {
+        this.sensorTensao = sensor;
+    }
+
+    // true se o encoder do shooter falhou e estamos usando potência direta
+    public boolean encoderShooterFalhou() {
+        return encoderShooterFalhou;
+    }
+
+    // Único lugar que manda velocidade para o shooter.
+    // Escolhe entre setVelocity (encoder ok) e potência direta (encoder falhou).
+    private void comandarShooter(double velocidade) {
+
+        shooterTargetVelocity = velocidade;
+
+        boolean ligar = velocidade != 0;
+
+        // Começou a acelerar agora: zera o cronômetro
+        if (ligar && !shooterLigado) {
+            shooterLigadoTimer.reset();
+        }
+
+        shooterLigado = ligar;
+
+        if (encoderShooterFalhou) {
+            aplicarPotenciaSemEncoder(true);
+        } else {
+            shooter.setVelocity(velocidade);
+        }
+    }
+
+    private double lerTensao() {
+
+        if (sensorTensao == null) return 12.0;
+
+        double tensao = sensorTensao.getVoltage();
+
+        // Leitura inválida: usa o valor nominal
+        return tensao > 6.0 ? tensao : 12.0;
+    }
+
+    // "forcar" = envia o comando mesmo que a potência quase não tenha mudado.
+    // Assim não mandamos comandos repetidos ao hub a cada ciclo.
+    private void aplicarPotenciaSemEncoder(boolean forcar) {
+
+        double potencia = 0;
+
+        if (shooterLigado) {
+            double velocidade = Math.abs(shooterTargetVelocity);
+
+            potencia = (SHOOTER_KS + SHOOTER_KV * velocidade)
+                    * 12.0 / lerTensao();
+
+            potencia = Math.min(potencia, 1.0)
+                    * Math.signum(shooterTargetVelocity);
+        }
+
+        if (forcar || Math.abs(potencia - potenciaSemEncoder) > 0.01) {
+            shooter.setPower(potencia);
+            potenciaSemEncoder = potencia;
+        }
+    }
+
+    // Chamado a cada ciclo pelo update()
+    private void atualizarShooterSemEncoder() {
+
+        if (!encoderShooterFalhou) {
+
+            // Detecta a falha: ligado há tempo suficiente e leitura ~0
+            if (shooterLigado &&
+                    shooterLigadoTimer.seconds() >= ENCODER_TEMPO_DETECCAO &&
+                    Math.abs(shooter.getVelocity()) < ENCODER_VELOCIDADE_MINIMA) {
+
+                encoderShooterFalhou = true;
+
+                // Sem encoder: potência direta, sem o controle de velocidade do hub
+                shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+
+                // Recomeça a contar o tempo de aceleração no modo novo
+                shooterLigadoTimer.reset();
+                ciclosDesdeLeituraTensao = 0;
+
+                aplicarPotenciaSemEncoder(true);
+            }
+            return;
+        }
+
+        // Já sem encoder: corrige pela bateria a cada ~10 ciclos
+        if (shooterLigado && ++ciclosDesdeLeituraTensao >= 10) {
+            ciclosDesdeLeituraTensao = 0;
+            aplicarPotenciaSemEncoder(false);
+        }
+    }
+
+    // ==============================
     // VERIFICA VELOCIDADE DO SHOOTER
     // ==============================
 
     public boolean shooterNaVelocidade() {
+
+        // Sem encoder não dá para medir a roda: consideramos que ela está
+        // pronta depois de 3 constantes de tempo (~95% da velocidade)
+        if (encoderShooterFalhou) {
+            return shooterLigado &&
+                    shooterLigadoTimer.seconds() >= 3 * SHOOTER_TAU;
+        }
 
         double velocidadeAtual = Math.abs(shooter.getVelocity());
         double velocidadeAlvo = Math.abs(shooterTargetVelocity);
@@ -237,9 +379,7 @@ public class MecanismosTimer {
         shooterAtivo = true;
         shooterFinalizado = false;
 
-        shooterTargetVelocity = velocidade;
-
-        shooter.setVelocity(shooterTargetVelocity);
+        comandarShooter(velocidade);
     }
 
     // ==============================
@@ -272,14 +412,12 @@ public class MecanismosTimer {
         shooterAtivo = false;
         shooterFinalizado = false;
 
-        shooterTargetVelocity = SHOOTER_VELOCITY;
-
-        shooter.setVelocity(shooterTargetVelocity);
+        comandarShooter(SHOOTER_VELOCITY);
     }
 
     public void shooterDesligar() {
 
-        shooter.setVelocity(0);
+        comandarShooter(0);
 
         shooterAtivo = false;
         shooterFinalizado = true;
@@ -406,6 +544,9 @@ public class MecanismosTimer {
 
     public void update() {
 
+        // Detecta falha do encoder do shooter / corrige pela bateria
+        atualizarShooterSemEncoder();
+
         // Intake + transfer temporizados
         if (intakeAtivo &&
                 intakeTimer.seconds() >= intakeDuration) {
@@ -421,7 +562,7 @@ public class MecanismosTimer {
         if (shooterAtivo &&
                 shooterTimer.seconds() >= shooterDuration) {
 
-            shooter.setVelocity(0);
+            comandarShooter(0);
 
             shooterAtivo = false;
             shooterFinalizado = true;
@@ -507,7 +648,7 @@ public class MecanismosTimer {
 
         intake.setPower(0);
         transfer.setPower(0);
-        shooter.setVelocity(0);
+        comandarShooter(0);
 
         intakeAtivo = false;
         shooterAtivo = false;

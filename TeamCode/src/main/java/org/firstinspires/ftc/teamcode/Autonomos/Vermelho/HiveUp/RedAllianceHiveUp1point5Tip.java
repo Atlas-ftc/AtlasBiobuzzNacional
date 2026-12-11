@@ -223,6 +223,11 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
         // Esperas com limite de tempo (timeouts)
         esperas = new Esperas(follower, mecanismos);
 
+        // Sensor de tensão: usado se o encoder do shooter falhar
+        mecanismos.setSensorTensao(
+                hardwareMap.voltageSensor.iterator().next()
+        );
+
         telemetry.addLine("Autonomo pronto!");
         telemetry.update();
 
@@ -260,6 +265,11 @@ public class RedAllianceHiveUp1point5Tip extends LinearOpMode {
                         follower.pathIndex()
                 );
             }
+
+            telemetry.addData(
+                    "Encoder shooter falhou",
+                    mecanismos.encoderShooterFalhou()
+            );
 
             telemetry.addData(
                     "Shooter finalizado",
