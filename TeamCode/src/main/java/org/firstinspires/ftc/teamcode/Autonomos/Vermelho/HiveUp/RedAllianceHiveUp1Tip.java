@@ -141,6 +141,11 @@ public class RedAllianceHiveUp1Tip extends LinearOpMode {
                 Flower1
         );
 
+        // Sensor de tensão: usado se o encoder do shooter falhar
+        mecanismos.setSensorTensao(
+                hardwareMap.voltageSensor.iterator().next()
+        );
+
         telemetry.addLine("Autonomo pronto!");
         telemetry.update();
 
@@ -178,6 +183,11 @@ public class RedAllianceHiveUp1Tip extends LinearOpMode {
                         follower.pathIndex()
                 );
             }
+
+            telemetry.addData(
+                    "Encoder shooter falhou",
+                    mecanismos.encoderShooterFalhou()
+            );
 
             telemetry.addData(
                     "Shooter finalizado",

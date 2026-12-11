@@ -236,6 +236,11 @@ public class HiveDown1Tip extends LinearOpMode {
                 torre
         );
 
+        // Sensor de tensão: usado se o encoder do shooter falhar
+        mecanismos.setSensorTensao(
+                hardwareMap.voltageSensor.iterator().next()
+        );
+
         telemetry.addLine("Autonomo pronto!");
         telemetry.update();
 
@@ -273,6 +278,11 @@ public class HiveDown1Tip extends LinearOpMode {
                         follower.pathIndex()
                 );
             }
+
+            telemetry.addData(
+                    "Encoder shooter falhou",
+                    mecanismos.encoderShooterFalhou()
+            );
 
             telemetry.addData(
                     "Shooter finalizado",
