@@ -156,6 +156,16 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // =====================================================
 
  public static double SHOOTER_VELOCITY = 1170.0;
+
+ // Velocidades do shooter por botão do gamepad2 (ticks/s).
+ // Y: posição do teste de 08-09/12. Faixa boa (velocidade REAL) ~1133-1184;
+ //    o meio é ~1158. O PIDF do hub roda ~16 ticks/s ACIMA do alvo, então
+ //    alvo 1145 -> real ~1161. (Antes: 1170 -> real ~1186, na borda de cima.)
+ //    Se usar o ShooterControlado (sem esse desvio), use ~1158.
+ // X/B: outra posição, ainda sem dados. Mantido em 1190 até o
+ //    TesteTabelaShooter medir a faixa boa dessa distância.
+ public static double VELOCIDADE_Y = 1145.0;
+ public static double VELOCIDADE_XB = 1190.0;
  public static double INTAKE_VELOCITY = 0.7;
 
  public static double P = 121.0;
@@ -1168,11 +1178,11 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   if (gamepad2.y) {
 
-   shooterTargetVelocity = 1170.0;
+   shooterTargetVelocity = VELOCIDADE_Y;
 
   } else if (gamepad2.x || gamepad2.b) {
 
-   shooterTargetVelocity = 1190.0;
+   shooterTargetVelocity = VELOCIDADE_XB;
   }
 
   // Antes o PIDF era enviado ao hub em TODO ciclo, o que gasta tempo de
