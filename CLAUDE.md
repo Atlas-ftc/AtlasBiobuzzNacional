@@ -32,7 +32,7 @@ Quem programa são **alunos do Ensino Médio**, com o técnico. Responda **em po
 | `Testes/TesteTabelaShooter.java` | Mede acerto por distância e velocidade usando a odometria do Pedro; grava CSV com x, y, distância e velocidade real |
 | `Testes/IdentificacaoShooter.java` | Mede kS, kV, kA do shooter e calcula o ganho do LQR |
 | `Testes/TesteShooterControle.java` | Compara 3 controladores do shooter; grava CSV por execução |
-| `Testes/DiagnosticoPinpoint.java` | Detecta falhas do Pinpoint (reinício, leitura zerada, congelamento) |
+| `Testes/DiagnosticoPinpoint.java` | Mostra o Pinpoint **como está** (não reseta sozinho): status, firmware, yaw scalar, deriva e teste dos 90° (B = marca, X = recalibra IMU, A = reset). Config do `pedro/Constants`. Grava eventos em `/sdcard/FIRST/diagnostico_pinpoint.txt` |
 | `Testes/DiagnosticoLocomocao.java` | Mede cada roda suspensa (rotação, corrente) e arrancadas no chão (vel. máx., aceleração, direção real, giro indesejado) |
 | `Testes/TeleOpLocomocaoTeste.java` | Drive do TeleOpBiobuzz com as correções (trava inteligente, compensação de strafe, prioridade à translação, curva no stick, loop rápido); BACK alterna original/novo; cronômetro de volta |
 
@@ -68,6 +68,7 @@ Todo o código das pendências 1–6 já está na `main` (inclui o novo tuning d
 9. **`RedAllianceHiveUp1Tip` — conferir.** Começa no mesmo ponto do azul; pontos de controle dos vermelhos talvez não espelhados. Ver no visualizador do Pedro.
 10. **`TIMEOUT_PATH` por path.** Hoje 6 s para todos; medir o tempo real de cada path e usar ~tempo real + 50%.
 11. **Limpar o Sloth do Android Studio.** Remover a tarefa `removeSlothRemote` em Edit Configurations → TeamCode → Before launch (senão o deploy pode falhar).
+12. **Heading do Pinpoint passa a contar errado — investigando.** Relato de 14/12: depois de pilotar um tempo (e apertar o Y algumas vezes), girar 90° dá ~1° no heading e o robô gira demais; continua ao reiniciar o código e até no `DiagnosticoPinpoint`; só some desligando o robô. O código não escreve nada que afete o heading (`setYawScalar` não é chamado nem pelo Pedro; offsets/pods só afetam X e Y), então a suspeita é o próprio Pinpoint: IMU em falha (`FAULT_IMU_RUNAWAY`), eletricidade estática, queda de bateria ou firmware antigo. Quando acontecer: abrir o `DiagnosticoPinpoint` **antes de desligar**, anotar status/yaw scalar, fazer o teste dos 90°, tentar X e A, guardar o `.txt`. Fazer antes uma medida de referência com o Pinpoint normal.
 
 ## O que já tentamos e não funcionou
 
