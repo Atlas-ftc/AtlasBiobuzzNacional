@@ -29,7 +29,7 @@ import java.util.Locale;
  * So o drive field-centric do TeleOpBiobuzz (mesmos sticks, mesma mixagem, mesmas
  * direcoes), com as correcoes propostas. Serve para o piloto comparar ANTES x DEPOIS.
  *
- * BACK (gamepad1) alterna:  MODO ORIGINAL  <->  MODO NOVO
+ * Y (gamepad1) alterna (e tambem leva o heading para 0):  MODO ORIGINAL  <->  MODO NOVO
  *   Modo original: comportamento do TeleOpBiobuzz (trava o heading na hora que solta o
  *                  stick, sem compensacao, sem curva, correcao ate 0,8).
  *   Modo novo: as correcoes abaixo (cada uma pode ser desligada no FTC Dashboard,
@@ -151,7 +151,7 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
         while (opModeInInit()) {
             pinpoint.update();
             telemetry.addLine("TELEOP DE TESTE DA LOCOMOCAO - robo PARADO");
-            telemetry.addLine("BACK = modo original / novo | stick dir. (clique) = cronometro");
+            telemetry.addLine("Y = modo original / novo | stick dir. (clique) = cronometro");
             telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
             telemetry.addData("Bateria (V)", "%.2f  (testar com > 12,5 V parada)", lerTensao(sensoresTensao, 12.0));
             telemetry.update();
@@ -331,7 +331,7 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
             // ---------- telemetria leve (a cada 100 ms) ----------
             if (cronoTelemetria.seconds() > 0.1) {
                 cronoTelemetria.reset();
-                telemetry.addData("MODO", modoNovo ? nomeModo() : "ORIGINAL  (BACK troca)");
+                telemetry.addData("MODO", modoNovo ? nomeModo() : "ORIGINAL  (Y troca)");
                 telemetry.addData("Bateria / fator", "%.2f V / x%.2f", tensaoFiltrada, fatorBateria);
                 telemetry.addData("Loop medio (ms)", "%.1f", loopMedioMs);
                 telemetry.addData("Heading / alvo", "%.1f / %.1f %s", h, targetHeading, travado ? "(travado)" : "");
