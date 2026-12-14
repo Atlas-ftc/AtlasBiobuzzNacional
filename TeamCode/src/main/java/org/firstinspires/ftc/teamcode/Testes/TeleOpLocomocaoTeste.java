@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -39,6 +40,8 @@ import java.util.Locale;
  *     3. PRIORIZAR_TRANSLACAO - limita a correcao de heading enquanto anda
  *                              (resolve parte da "velocidade inconstante").
  *     4. CURVA_STICK         - precisao perto do centro, forca total no fim do curso.
+ *     5. COMPENSAR_BATERIA   - multiplica a potencia por 12 V / tensao da bateria, para o
+ *                              robo responder igual com bateria cheia ou no fim da partida.
  *   Nos DOIS modos: loop rapido (bulk read, sem sleep, telemetria leve),
  *   o que resolve a "demora no tempo de resposta". Compare tambem com o TeleOpBiobuzz.
  *
@@ -83,6 +86,17 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
     public static boolean CURVA_STICK = true;
     public static double CURVA_EXPOENTE = 2.0;            // 1 = linear, 2 = quadratica, 3 = cubica
 
+    // ---------- 5. compensacao de bateria ----------
+    // O motor anda proporcional a TENSAO (potencia x bateria). Com 12,8 V, potencia 0,5
+    // da 6,4 V; com 11 V, da so 5,5 V e o robo fica ~14% mais lento no mesmo stick.
+    // Multiplicando por 12 / tensao, a mesma posicao do stick da sempre ~a mesma tensao.
+    // Limite: com o stick no fundo a potencia ja e 1,0, entao nao ha o que compensar
+    // (a velocidade maxima continua caindo com a bateria; isso nenhum codigo resolve).
+    public static boolean COMPENSAR_BATERIA = true;
+    public static double TENSAO_NOMINAL = 12.0;
+    public static double FATOR_BATERIA_MAX = 1.3;        // protecao contra leitura ruim
+    public static int CICLOS_LEITURA_TENSAO = 10;         // le a bateria a cada N ciclos
+
     public static double POTENCIA_PRECISAO = 0.4;
 
     // ---------- Pinpoint (pedro/Constants da V2) ----------
@@ -99,6 +113,7 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
     private double headingAnterior = 0;
     private double velAngular = 0;          // graus/s, filtrada
     private double medidaAnteriorPid = Double.NaN;
+    private double tensaoFiltrada = 12.0;
 
     @Override
     public void runOpMode() {
@@ -127,6 +142,10 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
                 GoBildaPinpointDriver.EncoderDirection.REVERSED);
         pinpoint.resetPosAndIMU();
 
+        List<VoltageSensor> sensoresTensao = hardwareMap.getAll(VoltageSensor.class);
+        tensaoFiltrada = lerTensao(sensoresTensao, 12.0);
+        int ciclo = 0;
+
         FtcDashboard dashboard = FtcDashboard.getInstance();
 
         while (opModeInInit()) {
@@ -134,6 +153,7 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
             telemetry.addLine("TELEOP DE TESTE DA LOCOMOCAO - robo PARADO");
             telemetry.addLine("BACK = modo original / novo | stick dir. (clique) = cronometro");
             telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
+            telemetry.addData("Bateria (V)", "%.2f  (testar com > 12,5 V parada)", lerTensao(sensoresTensao, 12.0));
             telemetry.update();
         }
         if (isStopRequested()) return;
@@ -166,6 +186,13 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
             headingAnterior = h;
             velAngular = 0.7 * velAngular + 0.3 * w;     // filtro simples
 
+            // bateria: le pouco (cada leitura custa tempo de loop) e filtra, porque a
+            // tensao cai por instantes quando o robo arranca
+            if (++ciclo % Math.max(1, CICLOS_LEITURA_TENSAO) == 0) {
+                double v = lerTensao(sensoresTensao, tensaoFiltrada);
+                tensaoFiltrada = 0.8 * tensaoFiltrada + 0.2 * v;
+            }
+
             // ---------- botoes ----------
             if (gamepad1.y && !prevBack) {
                 modoNovo = !modoNovo;
@@ -189,8 +216,8 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
                     voltaRodando = true;
                 } else {
                     voltaRodando = false;
-                    String linha = String.format(Locale.US, "%s: %.2f s",
-                            modoNovo ? "NOVO" : "ORIGINAL", cronoVolta.seconds());
+                    String linha = String.format(Locale.US, "%s: %.2f s  (%.2f V)",
+                            nomeModo(), cronoVolta.seconds(), tensaoFiltrada);
                     voltas.addFirst(linha);
                     while (voltas.size() > 6) voltas.removeLast();
                     salvarVolta(linha);
@@ -281,15 +308,31 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
             double den = Math.max(1.0, Math.max(Math.max(Math.abs(pFL), Math.abs(pFR)),
                     Math.max(Math.abs(pBL), Math.abs(pBR))));
             double escala = DRIVE_SPEED * (gamepad1.left_bumper ? POTENCIA_PRECISAO : 1.0);
-            fl.setPower(pFL / den * escala);
-            fr.setPower(pFR / den * escala);
-            bl.setPower(pBL / den * escala);
-            br.setPower(pBR / den * escala);
+
+            double fatorBateria = 1.0;
+            if (modoNovo && COMPENSAR_BATERIA && tensaoFiltrada > 6.0) {
+                fatorBateria = Math.min(FATOR_BATERIA_MAX, TENSAO_NOMINAL / tensaoFiltrada);
+            }
+            escala *= fatorBateria;
+            pFL = pFL / den * escala;
+            pFR = pFR / den * escala;
+            pBL = pBL / den * escala;
+            pBR = pBR / den * escala;
+            // se passou de 1, divide as 4 rodas pelo mesmo numero: mantem a DIRECAO
+            // (cortar so a roda que passou faria o robo andar torto)
+            double maior = Math.max(Math.max(Math.abs(pFL), Math.abs(pFR)),
+                    Math.max(Math.abs(pBL), Math.abs(pBR)));
+            if (maior > 1.0) { pFL /= maior; pFR /= maior; pBL /= maior; pBR /= maior; }
+            fl.setPower(pFL);
+            fr.setPower(pFR);
+            bl.setPower(pBL);
+            br.setPower(pBR);
 
             // ---------- telemetria leve (a cada 100 ms) ----------
             if (cronoTelemetria.seconds() > 0.1) {
                 cronoTelemetria.reset();
-                telemetry.addData("MODO", modoNovo ? "NOVO" : "ORIGINAL  (BACK troca)");
+                telemetry.addData("MODO", modoNovo ? nomeModo() : "ORIGINAL  (BACK troca)");
+                telemetry.addData("Bateria / fator", "%.2f V / x%.2f", tensaoFiltrada, fatorBateria);
                 telemetry.addData("Loop medio (ms)", "%.1f", loopMedioMs);
                 telemetry.addData("Heading / alvo", "%.1f / %.1f %s", h, targetHeading, travado ? "(travado)" : "");
                 telemetry.addData("Vel. angular (graus/s)", "%.0f", velAngular);
@@ -306,11 +349,28 @@ public class TeleOpLocomocaoTeste extends LinearOpMode {
                 p.put("vel angular", velAngular);
                 p.put("loop ms", loopMedioMs);
                 p.put("modo novo", modoNovo ? 1 : 0);
+                p.put("bateria V", tensaoFiltrada);
+                p.put("fator bateria", fatorBateria);
                 dashboard.sendTelemetryPacket(p);
             }
         }
 
         for (DcMotorEx m : new DcMotorEx[]{fl, fr, bl, br}) m.setPower(0);
+    }
+
+    private String nomeModo() {
+        if (!modoNovo) return "ORIGINAL";
+        return COMPENSAR_BATERIA ? "NOVO+BAT" : "NOVO";
+    }
+
+    /** Menor tensao valida entre os hubs (a do hub mais carregado). */
+    private double lerTensao(List<VoltageSensor> sensores, double padrao) {
+        double menor = Double.POSITIVE_INFINITY;
+        for (VoltageSensor s : sensores) {
+            double v = s.getVoltage();
+            if (v > 6.0) menor = Math.min(menor, v);
+        }
+        return Double.isInfinite(menor) ? padrao : menor;
     }
 
     private double heading() {
