@@ -17,6 +17,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+import com.pedropathing.revhub.localizers.PinpointConfig;
+
+import java.util.OptionalDouble;
 
 @Config
 @TeleOp(name = "TeleOpBiobuzz", group = "TeleOp")
@@ -239,13 +244,40 @@ public class TeleOpBiobuzz extends LinearOpMode {
            shooter, hardwareMap.voltageSensor.iterator().next());
   }
 
+  // O Pinpoint "esquece" a configuração quando o robô é desligado.
+  // No autônomo o Pedro configura; aqui no TeleOp fazíamos isso só por
+  // sorte (dependia do autônomo ter rodado antes sem desligar o robô).
+  configurarPinpoint();
+
   pinpoint.update();
 
-  telemetry.addLine("Field-centric + PID Heading");
-  telemetry.addLine("Turret com zero dinamico");
-  telemetry.addLine("Desenrolamento automatico");
-  telemetry.addLine("Aguardando inicio...");
-  telemetry.update();
+  // Durante o INIT mostra o estado do Pinpoint para a equipe conferir
+  // ANTES de começar a partida.
+  while (opModeInInit()) {
+
+   pinpoint.update();
+
+   telemetry.addLine("Field-centric + PID Heading");
+   telemetry.addLine("Turret com zero dinamico");
+   telemetry.addLine("Desenrolamento automatico");
+
+   boolean pinpointOk =
+           pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+
+   telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
+   if (!pinpointOk) {
+    telemetry.addLine("ATENCAO: Pinpoint NAO esta READY! Confira cabos/pods e reinicie.");
+   }
+   telemetry.addData("Heading", "%.1f deg", getHeading());
+   telemetry.addData("Posicao X / Y", "%.1f / %.1f in",
+           pinpoint.getPosX(DistanceUnit.INCH),
+           pinpoint.getPosY(DistanceUnit.INCH));
+   telemetry.addData("Offsets X / Y", "%.3f / %.3f in",
+           pinpoint.getXOffset(DistanceUnit.INCH),
+           pinpoint.getYOffset(DistanceUnit.INCH));
+   telemetry.addLine("Aguardando inicio...");
+   telemetry.update();
+  }
 
   waitForStart();
 
@@ -356,6 +388,42 @@ public class TeleOpBiobuzz extends LinearOpMode {
   shooter.setPower(0);
   intake.setPower(0);
   transfer.setPower(0);
+ }
+
+ // =====================================================
+ // CONFIGURACAO DO PINPOINT
+ // =====================================================
+ //
+ // Usa os MESMOS valores do pedro/Constants (uma fonte só de verdade):
+ // offsets dos pods, tipo de pod e direção dos encoders.
+ //
+ // De propósito NÃO chama resetPosAndIMU() nem recalibrateIMU():
+ // o TeleOp precisa continuar com a posição e o heading que o autônomo
+ // deixou. O heading vem do giroscópio do próprio Pinpoint; os pods
+ // só afetam X e Y (que aqui são usados só na telemetria).
+
+ private void configurarPinpoint() {
+
+  PinpointConfig cfg = Constants.localizerConfig;
+
+  pinpoint.setOffsets(
+          cfg.xPodOffset.get(),
+          cfg.yPodOffset.get(),
+          cfg.offsetUnits.get());
+
+  OptionalDouble ticksPorUnidade = cfg.ticksPerUnit.get();
+
+  if (ticksPorUnidade != null && ticksPorUnidade.isPresent()) {
+   pinpoint.setEncoderResolution(
+           ticksPorUnidade.getAsDouble(),
+           cfg.encoderResolutionUnit.get());
+  } else {
+   pinpoint.setEncoderResolution(cfg.podType.get());
+  }
+
+  pinpoint.setEncoderDirections(
+          cfg.xPodDirection.get(),
+          cfg.yPodDirection.get());
  }
 
  // =====================================================
