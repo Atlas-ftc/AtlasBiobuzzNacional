@@ -161,6 +161,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // SHOOTER / INTAKE
  // =====================================================
 
+ // Velocidade dos presets do "D-pad" (LB, RB e LT do gamepad2: torre virada
+ // para trás/lados). Quem manda no shooter é só o intake().
  public static double SHOOTER_VELOCITY = 1170.0;
 
  // Velocidades do shooter por botão do gamepad2 (ticks/s).
@@ -692,17 +694,14 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
    turretPresetOffset = TURRET_DPAD_UP;
    selectedTurretPreset = "D-pad cima (180 graus)";
-   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadLeft) {
 
    turretPresetOffset = TURRET_DPAD_LEFT;
    selectedTurretPreset = "D-pad esquerda (+150 graus)";
-   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadRight) {
 
    turretPresetOffset = TURRET_DPAD_RIGHT;
    selectedTurretPreset = "D-pad direita (-150 graus)";
-   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (gamepad2.x) {
 
    turretPresetOffset = TURRET_ANGLE_X;
@@ -1277,14 +1276,22 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  public void intake() {
 
+  // BUG CORRIGIDO: os presets do D-pad (LB/RB/LT) chamavam setVelocity dentro
+  // do controlTurret(), mas logo depois, no mesmo ciclo, este intake() via
+  // Y/X/B soltos e mandava setVelocity(0). A roda nunca girava.
+  // Agora o D-pad entra aqui, num lugar só, com a mesma prioridade da torre.
   shooterEnabled =
-          gamepad2.y || gamepad2.x || gamepad2.b;
+          gamepad2.y || gamepad2.x || gamepad2.b || oppositePresetActive;
 
   intakeEnabled = gamepad2.a;
 
   shooterTargetVelocity = 0.0;
 
-  if (gamepad2.y) {
+  if (oppositePresetActive) {
+
+   shooterTargetVelocity = SHOOTER_VELOCITY;
+
+  } else if (gamepad2.y) {
 
    shooterTargetVelocity = VELOCIDADE_Y;
 
