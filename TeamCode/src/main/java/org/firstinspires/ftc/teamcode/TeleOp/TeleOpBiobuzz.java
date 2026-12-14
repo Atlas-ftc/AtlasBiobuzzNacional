@@ -47,11 +47,35 @@ public class TeleOpBiobuzz extends LinearOpMode {
  public static double TURN_SPEED = 1.0;
 
  public static double kP = 0.039;
- public static double kI = 0.0;
  public static double kD = 0.003;
 
  public static double DEAD_ZONE_HEADING = 0.5;
  public static double MAX_HEADING_CORRECTION = 0.8;
+ public static double ZONA_MORTA_STICK = 0.05;
+
+ // Movimentação "nova", trazida do Testes/TeleOpLocomocaoTeste (aprovada pelo
+ // piloto em 14/12). Cada correção pode ser desligada no FTC Dashboard.
+ // 1. Trava inteligente: só trava o heading quando o robô PARA de girar
+ //    (antes travava no instante em que soltava o stick e dava um tranco de volta).
+ public static boolean TRAVA_INTELIGENTE = true;
+ public static double TRAVA_ATRASO_S = 0.20;      // espera mínima depois de soltar o stick
+ public static double TRAVA_VEL_ANGULAR = 30.0;    // graus/s: abaixo disso considera parado
+ public static double TRAVA_TEMPO_MAX_S = 0.60;    // trava de qualquer jeito depois disso
+ // 2. Compensação do strafe: o eixo lateral físico do mecanum é mais lento.
+ public static boolean COMPENSAR_STRAFE = true;
+ public static double MULT_FORWARD_ROBOT = 1.0;
+ public static double MULT_STRAFE_ROBOT = 1.3;
+ // 3. Prioridade à translação: limita a correção de heading enquanto anda.
+ public static boolean PRIORIZAR_TRANSLACAO = true;
+ public static double MAX_CORRECAO_ANDANDO = 0.3;
+ // 4. Curva do stick: precisão perto do centro, força total no fim do curso.
+ public static boolean CURVA_STICK = true;
+ public static double CURVA_EXPOENTE = 2.0;
+ // 5. Compensação de bateria: potência x 12 V / tensão (mesma sensação do
+ //    início ao fim da partida). Ainda não testada no robô.
+ public static boolean COMPENSAR_BATERIA_DRIVE = true;
+ public static double TENSAO_NOMINAL_DRIVE = 12.0;
+ public static double FATOR_BATERIA_MAX_DRIVE = 1.3;
 
  // =====================================================
  // CONFIGURACAO DA TURRET
@@ -124,9 +148,13 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // =====================================================
 
  private double targetHeading = 0.0;
- private double integralSum = 0.0;
- private double previousError = 0.0;
  private long lastTime = 0;
+ private boolean headingTravado = true;
+ private double tUltimoGiro = -10.0;            // s (relógio do drive)
+ private double headingAnteriorDrive = Double.NaN;
+ private double velAngularDrive = 0.0;          // graus/s, filtrada
+ private double medidaAnteriorPid = Double.NaN;
+ private double fatorBateriaDrive = 1.0;
 
  // =====================================================
  // ESTADO DA TORRE
@@ -196,8 +224,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
  public static double FATOR_BATERIA_MAX_SHOOTER = 1.3;
  public static double F_MUDANCA_MINIMA = 0.1;
  private VoltageSensor sensorBateria = null;
- private double tensaoShooter = 12.0;
- private int ciclosShooter = 0;
+ private double tensaoBateria = 12.0;      // filtrada; usada pelo shooter e pelo drive
+ private int ciclosBateria = 0;
  private double fEnviadoAoHub = Double.NaN;
 
  // Últimos valores enviados ao hub (NaN = ainda não enviou)
@@ -355,9 +383,9 @@ public class TeleOpBiobuzz extends LinearOpMode {
     pinpoint.update();
 
     targetHeading = 0.0;
-
-    integralSum = 0.0;
-    previousError = 0.0;
+    headingTravado = true;
+    medidaAnteriorPid = Double.NaN;
+    headingAnteriorDrive = Double.NaN;
 
     double currentHeading = getHeading();
 
@@ -386,6 +414,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
     recoverTurret(heading);
    }
    previousGamepad1Y = gamepad1.y;
+
+   atualizarBateria();
 
    driveFieldCentric(heading);
 
@@ -530,99 +560,129 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  public void driveFieldCentric(double headingDeg) {
 
+  long now = System.nanoTime();
+  double dt = (now - lastTime) / 1_000_000_000.0;
+  if (dt <= 0.0 || dt > 0.25) dt = 0.01;
+  lastTime = now;
+  double agora = now / 1_000_000_000.0;
+
+  // velocidade angular (para a trava inteligente), com filtro simples
+  if (!Double.isNaN(headingAnteriorDrive)) {
+   double w = normalizeAngle(headingDeg - headingAnteriorDrive) / dt;
+   velAngularDrive = 0.7 * velAngularDrive + 0.3 * w;
+  }
+  headingAnteriorDrive = headingDeg;
+
+  // Atenção: os nomes estão trocados (ver CLAUDE.md): forwardField anda de
+  // LADO e strafeField anda para FRENTE. Os sticks também, e o piloto não sente.
   double forwardField = gamepad1.left_stick_x;
   double strafeField = gamepad1.left_stick_y;
   double manualTurn = gamepad1.right_stick_x;
+  // decidido ANTES da curva: um toque leve no stick continua sendo giro
+  boolean girando = Math.abs(manualTurn) > ZONA_MORTA_STICK;
 
+  // ---------- curva do stick ----------
+  double mag = Math.hypot(forwardField, strafeField);
+  if (mag < ZONA_MORTA_STICK) {
+   forwardField = 0.0; strafeField = 0.0; mag = 0.0;
+  } else if (CURVA_STICK) {
+   // curva aplicada ao TAMANHO do vetor: mantém a direção pedida
+   double m = Math.min(1.0, mag);
+   double escalaCurva = Math.pow(m, CURVA_EXPOENTE) / mag;
+   forwardField *= escalaCurva;
+   strafeField *= escalaCurva;
+  }
+  if (CURVA_STICK && girando) {
+   manualTurn = Math.signum(manualTurn) * Math.pow(Math.abs(manualTurn), CURVA_EXPOENTE);
+  }
+
+  // ---------- field-centric ----------
   double headingRad = Math.toRadians(headingDeg);
+  double forwardRobot = forwardField * Math.cos(headingRad) - strafeField * Math.sin(headingRad);
+  double strafeRobot = forwardField * Math.sin(headingRad) + strafeField * Math.cos(headingRad);
 
-  double forwardRobot =
-          forwardField * Math.cos(headingRad)
-                  - strafeField * Math.sin(headingRad);
+  if (COMPENSAR_STRAFE) {
+   forwardRobot *= MULT_FORWARD_ROBOT;
+   strafeRobot *= MULT_STRAFE_ROBOT;
+  }
 
-  double strafeRobot =
-          forwardField * Math.sin(headingRad)
-                  + strafeField * Math.cos(headingRad);
+  // ---------- heading ----------
+  if (gamepad1.x) { targetHeading = 90.0; headingTravado = true; }
+  if (gamepad1.b) { targetHeading = -90.0; headingTravado = true; }
+  if (gamepad1.y) { targetHeading = 0.0; headingTravado = true; }
+  if (gamepad1.a) { targetHeading = 180.0; headingTravado = true; }
 
   double correction = 0.0;
 
-  long now = System.nanoTime();
-
-  double dt = (now - lastTime) / 1_000_000_000.0;
-
-  if (dt <= 0.0 || dt > 0.25) {
-   dt = 0.01;
-  }
-
-  if (Math.abs(manualTurn) > 0.05) {
-
-   targetHeading = headingDeg;
-
-   integralSum = 0.0;
-   previousError = 0.0;
-
-  } else {
-
-   double error = normalizeAngle(targetHeading - headingDeg);
-
-   if (Math.abs(error) > DEAD_ZONE_HEADING) {
-
-    integralSum += error * dt;
-
-    integralSum = Math.max(
-            -100.0,
-            Math.min(100.0, integralSum));
-
-    double derivative = (error - previousError) / dt;
-
-    correction =
-            kP * error
-                    + kI * integralSum
-                    + kD * derivative;
-
+  if (girando) {
+   headingTravado = false;
+   tUltimoGiro = agora;
+   medidaAnteriorPid = Double.NaN;
+  } else if (!headingTravado) {
+   boolean podeTravar;
+   if (TRAVA_INTELIGENTE) {
+    double desdeSoltou = agora - tUltimoGiro;
+    podeTravar = (desdeSoltou >= TRAVA_ATRASO_S && Math.abs(velAngularDrive) < TRAVA_VEL_ANGULAR)
+            || desdeSoltou >= TRAVA_TEMPO_MAX_S;
    } else {
-
-    integralSum = 0.0;
-    correction = 0.0;
+    podeTravar = true;   // antigo: trava no mesmo instante
    }
-
-   previousError = error;
+   if (podeTravar) {
+    targetHeading = headingDeg;
+    headingTravado = true;
+    medidaAnteriorPid = Double.NaN;
+   }
   }
 
-  if (gamepad1.x) targetHeading = 90.0;
-  if (gamepad1.b) targetHeading = -90.0;
-  if (gamepad1.y) targetHeading = 0;
-  if (gamepad1.a) targetHeading = 180.0;
-
-  lastTime = now;
-
-  correction = Math.max(
-          -MAX_HEADING_CORRECTION,
-          Math.min(MAX_HEADING_CORRECTION, correction));
-
-  double turn;
-
-  if (Math.abs(manualTurn) > 0.05) {
-   turn = manualTurn * TURN_SPEED;
-  } else {
-   turn = -correction;
+  if (headingTravado && !girando) {
+   double error = normalizeAngle(targetHeading - headingDeg);
+   if (Math.abs(error) > DEAD_ZONE_HEADING) {
+    // derivada da MEDIDA (sem "chute" quando o alvo muda pelos botões)
+    double derivative = Double.isNaN(medidaAnteriorPid) ? 0.0
+            : -normalizeAngle(headingDeg - medidaAnteriorPid) / dt;
+    correction = kP * error + kD * derivative;
+   }
+   medidaAnteriorPid = headingDeg;
   }
 
+  double limite = MAX_HEADING_CORRECTION;
+  if (PRIORIZAR_TRANSLACAO && mag > 0.1) limite = MAX_CORRECAO_ANDANDO;
+  correction = Math.max(-limite, Math.min(limite, correction));
+
+  double turn = girando ? manualTurn * TURN_SPEED : -correction;
+
+  // ---------- mixagem ----------
   double flPower = forwardRobot - strafeRobot + turn;
   double frPower = forwardRobot + strafeRobot + turn;
   double blPower = forwardRobot + strafeRobot - turn;
   double brPower = forwardRobot - strafeRobot - turn;
 
-  double denominator = Math.max(
-          1.0,
-          Math.max(
-                  Math.max(Math.abs(flPower), Math.abs(frPower)),
+  double denominator = Math.max(1.0,
+          Math.max(Math.max(Math.abs(flPower), Math.abs(frPower)),
                   Math.max(Math.abs(blPower), Math.abs(brPower))));
 
-  fl.setPower((flPower / denominator) * DRIVE_SPEED);
-  fr.setPower((frPower / denominator) * DRIVE_SPEED);
-  bl.setPower((blPower / denominator) * DRIVE_SPEED);
-  br.setPower((brPower / denominator) * DRIVE_SPEED);
+  // ---------- compensação de bateria ----------
+  fatorBateriaDrive = 1.0;
+  if (COMPENSAR_BATERIA_DRIVE && tensaoBateria > 6.0) {
+   fatorBateriaDrive = Math.min(FATOR_BATERIA_MAX_DRIVE, TENSAO_NOMINAL_DRIVE / tensaoBateria);
+  }
+  double escala = DRIVE_SPEED * fatorBateriaDrive;
+
+  flPower = flPower / denominator * escala;
+  frPower = frPower / denominator * escala;
+  blPower = blPower / denominator * escala;
+  brPower = brPower / denominator * escala;
+  // se passou de 1, divide as 4 rodas pelo mesmo número: mantém a DIREÇÃO
+  double maior = Math.max(Math.max(Math.abs(flPower), Math.abs(frPower)),
+          Math.max(Math.abs(blPower), Math.abs(brPower)));
+  if (maior > 1.0) {
+   flPower /= maior; frPower /= maior; blPower /= maior; brPower /= maior;
+  }
+
+  fl.setPower(flPower);
+  fr.setPower(frPower);
+  bl.setPower(blPower);
+  br.setPower(brPower);
  }
 
  // =====================================================
@@ -1098,6 +1158,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   telemetry.addData("Heading", "%.2f deg", headingDeg);
   telemetry.addData("Heading alvo", "%.2f deg", targetHeading);
+  telemetry.addData("Heading travado / vel. angular", "%s / %.0f graus/s", headingTravado, velAngularDrive);
+  telemetry.addData("Drive: fator bateria", "x%.2f", fatorBateriaDrive);
 
   telemetry.addData("Posicao X", "%.2f in", robotX);
   telemetry.addData("Posicao Y", "%.2f in", robotY);
@@ -1139,7 +1201,7 @@ public class TeleOpBiobuzz extends LinearOpMode {
   telemetry.addData("Velocidade atual", "%.1f ticks/s", velocidadeAtual);
   telemetry.addData("Erro shooter", "%.1f ticks/s", erroShooter);
   telemetry.addData("PIDF P/I/D/F", "%.2f / %.2f / %.2f / %.2f", P, I, D, F);
-  telemetry.addData("Bateria / F enviado", "%.2f V / %.2f", tensaoShooter, fEnviadoAoHub);
+  telemetry.addData("Bateria / F enviado", "%.2f V / %.2f", tensaoBateria, fEnviadoAoHub);
   telemetry.addData("Shooter controlado", controlado != null);
   if (controlado != null) {
    telemetry.addData("Integral lenta", "%.4f", controlado.getIntegral());
@@ -1152,6 +1214,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   packet.put("Heading", headingDeg);
   packet.put("Heading alvo", targetHeading);
+  packet.put("Heading travado", headingTravado);
+  packet.put("Drive fator bateria", fatorBateriaDrive);
 
   packet.put("Robot X", robotX);
   packet.put("Robot Y", robotY);
@@ -1187,7 +1251,7 @@ public class TeleOpBiobuzz extends LinearOpMode {
   packet.put("Shooter velocidade atual", velocidadeAtual);
   packet.put("Shooter velocidade desejada", shooterTargetVelocity);
   packet.put("Shooter erro", erroShooter);
-  packet.put("Shooter bateria V", tensaoShooter);
+  packet.put("Shooter bateria V", tensaoBateria);
   packet.put("Shooter F enviado", fEnviadoAoHub);
 
   dashboard.sendTelemetryPacket(packet);
@@ -1232,22 +1296,26 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // PIDF DO SHOOTER (só envia quando muda)
  // =====================================================
 
- private void aplicarPidfSeMudou() {
-
-  // bateria: lida a cada 10 ciclos e filtrada (cai por instantes a cada bola)
+ // Bateria: lida a cada 10 ciclos e filtrada (cai por instantes quando o robô
+ // arranca ou a cada bola). Uma leitura só para o drive e o shooter.
+ private void atualizarBateria() {
   if (sensorBateria == null) {
    sensorBateria = hardwareMap.voltageSensor.iterator().next();
-   tensaoShooter = sensorBateria.getVoltage();
+   double v0 = sensorBateria.getVoltage();
+   if (v0 > 6.0) tensaoBateria = v0;
   }
-  if (++ciclosShooter % 10 == 0) {
+  if (++ciclosBateria % 10 == 0) {
    double v = sensorBateria.getVoltage();
-   if (v > 6.0) tensaoShooter = 0.8 * tensaoShooter + 0.2 * v;
+   if (v > 6.0) tensaoBateria = 0.8 * tensaoBateria + 0.2 * v;
   }
+ }
+
+ private void aplicarPidfSeMudou() {
 
   double fDesejado = F;
-  if (COMPENSAR_BATERIA_SHOOTER && tensaoShooter > 6.0) {
+  if (COMPENSAR_BATERIA_SHOOTER && tensaoBateria > 6.0) {
    fDesejado = F * Math.min(FATOR_BATERIA_MAX_SHOOTER,
-           TENSAO_NOMINAL_SHOOTER / tensaoShooter);
+           TENSAO_NOMINAL_SHOOTER / tensaoBateria);
   }
 
   boolean fMudou = Double.isNaN(fEnviadoAoHub)

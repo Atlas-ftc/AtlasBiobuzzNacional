@@ -22,7 +22,7 @@ Quem programa são **alunos do Ensino Médio**, com o técnico. Responda **em po
 
 | Pasta / arquivo | O que é |
 |---|---|
-| `TeleOp/TeleOpBiobuzz.java` | TeleOp de competição: field-centric com PID de heading, torre com "zero dinâmico" e desenrolamento, shooter, intake, flores |
+| `TeleOp/TeleOpBiobuzz.java` | TeleOp de competição: field-centric com PID de heading e a movimentação nova do `TeleOpLocomocaoTeste` (desde 14/12: trava inteligente, compensação de strafe, prioridade à translação, curva no stick, bateria; sem o modo precisão e sem o loop rápido), torre com "zero dinâmico" e desenrolamento, shooter, intake, flores |
 | `Autonomos/Azul|Vermelho/HiveUp|HiveDown/` | Autônomos (Pedro 3 + Ivy) |
 | `Mecanismos/MecanismosTimer.java` | Shooter, intake, transfer, flores e retorno da torre usados nos autônomos |
 | `pedro/Constants.java` | Configuração do Pedro: motores, Pinpoint, Foresight |
