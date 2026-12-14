@@ -12,13 +12,13 @@ import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 
+import org.firstinspires.ftc.teamcode.Mecanismos.Esperas;
 import org.firstinspires.ftc.teamcode.Mecanismos.MecanismosTimer;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -27,6 +27,7 @@ public class HiveUp1Tip extends LinearOpMode {
 
     private Follower follower;
     private MecanismosTimer mecanismos;
+    private Esperas esperas;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -38,12 +39,24 @@ public class HiveUp1Tip extends LinearOpMode {
     private final Pose path1 = poseFactory.of(82.4914, 130.761, 270);
 
     // Path 2: estacionamento
-    private final Pose point2Start = poseFactory.of(82.4914, 114.761, 270);
+    // Emenda: começa exatamente onde o path anterior termina (path1).
+    // Antes era poseFactory.of(82.4914, 114.761, 270).
+    private final Pose point2Start = path1;
     private final Pose point2 = poseFactory.of(126.7063, 20.2956, 0);
     private final Pose point2Control1 = poseFactory.of(118.8885, 128.5813, 180);
 
     // Tempo do lançamento em segundos
     private static final double TEMPO_LANCAMENTO = 2.2;
+
+    // ==============================
+    // TIMEOUTS (em segundos)
+    // ==============================
+    // Tempo máximo que o autônomo espera em cada etapa antes de seguir em frente.
+    // TIMEOUT_PATH: meçam o tempo real de cada path e usem ~50% a mais.
+    private static final double TIMEOUT_PATH = 6.0;
+    private static final double TIMEOUT_SHOOTER = 1.5;
+    private static final double TIMEOUT_LANCAMENTO = TEMPO_LANCAMENTO + 2.5;
+    private static final double TIMEOUT_TORRE = 2.5;
 
     // ==============================
     // PATH COM SHOOTER
@@ -56,16 +69,16 @@ public class HiveUp1Tip extends LinearOpMode {
                 instant(() -> mecanismos.shooterLigar()),
 
                 // Percorre o Path 1
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Espera o shooter atingir a velocidade
-                waitUntil(() -> mecanismos.shooterNaVelocidade()),
+                esperas.esperarAte("shooter", () -> mecanismos.shooterNaVelocidade(), TIMEOUT_SHOOTER),
 
                 // Realiza o lançamento
                 instant(() -> mecanismos.lancamento(TEMPO_LANCAMENTO)),
 
                 // Espera o lançamento terminar
-                waitUntil(() -> mecanismos.lancamentoFinalizado()),
+                esperas.esperarAte("lancamento", () -> mecanismos.lancamentoFinalizado(), TIMEOUT_LANCAMENTO),
 
                 // Desliga o shooter
                 instant(() -> mecanismos.shooterDesligar())
@@ -88,10 +101,10 @@ public class HiveUp1Tip extends LinearOpMode {
 
                 // Robô percorre o caminho de estacionamento
                 // enquanto a torre retorna ao zero
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Aguarda a torre terminar o retorno
-                waitUntil(() -> mecanismos.torreNoZero()),
+                esperas.esperarAte("torre", () -> mecanismos.torreFinalizada(), TIMEOUT_TORRE),
 
                 // Para intake e transfer
                 instant(() -> mecanismos.pararIntake())
@@ -154,6 +167,9 @@ public class HiveUp1Tip extends LinearOpMode {
                 torre
         );
 
+        // Esperas com limite de tempo (timeouts)
+        esperas = new Esperas(follower, mecanismos);
+
         // Sensor de tensão: usado se o encoder do shooter falhar
         mecanismos.setSensorTensao(
                 hardwareMap.voltageSensor.iterator().next()
@@ -210,6 +226,11 @@ public class HiveUp1Tip extends LinearOpMode {
             telemetry.addData(
                     "Lancamento finalizado",
                     mecanismos.lancamentoFinalizado()
+            );
+
+            telemetry.addData(
+                    "Ultimo timeout",
+                    mecanismos.ultimoTimeout()
             );
 
             telemetry.update();

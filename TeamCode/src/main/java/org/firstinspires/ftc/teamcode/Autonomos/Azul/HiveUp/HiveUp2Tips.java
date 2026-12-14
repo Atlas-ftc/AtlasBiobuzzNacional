@@ -11,13 +11,13 @@ import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
-import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 
+import org.firstinspires.ftc.teamcode.Mecanismos.Esperas;
 import org.firstinspires.ftc.teamcode.Mecanismos.MecanismosTimer;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -26,6 +26,7 @@ public class HiveUp2Tips extends LinearOpMode {
 
     private Follower follower;
     private MecanismosTimer mecanismos;
+    private Esperas esperas;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
@@ -37,17 +38,23 @@ public class HiveUp2Tips extends LinearOpMode {
 
     private final Pose path1 = poseFactory.of(82.4914, 130.761, 270);
 
-    private final Pose point2Start = poseFactory.of(82.4914, 123.761, 270);
+    // Emenda: começa exatamente onde o path anterior termina (path1).
+    // Antes era poseFactory.of(82.4914, 123.761, 270).
+    private final Pose point2Start = path1;
     private final Pose point2 = poseFactory.of(112.6115, 131.2227, 0);
 
-    private final Pose point3Start = poseFactory.of(112.6115, 132.2227, 90);
+    // Emenda: começa exatamente onde o path anterior termina (point2).
+    // Antes era poseFactory.of(112.6115, 132.2227, 90).
+    private final Pose point3Start = point2;
     private final Pose point3 = poseFactory.of(132.2007, 128.5319, 0);
 
     private final Pose point4Start = poseFactory.of(132.2007, 128.5319, 0);
     private final Pose point4 = poseFactory.of(112.008, 23.1671, 136);
     private final Pose point4Control1 = poseFactory.of(104.3589, 31.45, 0);
 
-    private final Pose point5Start = poseFactory.of(112.008, 23.1671, 138);
+    // Emenda: começa exatamente onde o path anterior termina (point4).
+    // Antes era poseFactory.of(112.008, 23.1671, 138).
+    private final Pose point5Start = point4;
     private final Pose point5 = poseFactory.of(124.2175, 92.3849, 0);
     private final Pose point5Control1 = poseFactory.of(107.5719, 95.753, 0);
 
@@ -55,11 +62,23 @@ public class HiveUp2Tips extends LinearOpMode {
     private final Pose point6 = poseFactory.of(112.3914, 23.1671, 138);
     private final Pose point6Control1 = poseFactory.of(100.5229, 99.0023, 0);
 
-    private final Pose point7Start = poseFactory.of(112.3914, 20.1671, 136);
+    // Emenda: começa exatamente onde o path anterior termina (point6).
+    // Antes era poseFactory.of(112.3914, 20.1671, 136).
+    private final Pose point7Start = point6;
     private final Pose point7 = poseFactory.of(127.4962, 45.9327, 180);
 
     // Tempo do lançamento em segundos
     private static final double TEMPO_LANCAMENTO = 2.2;
+
+    // ==============================
+    // TIMEOUTS (em segundos)
+    // ==============================
+    // Tempo máximo que o autônomo espera em cada etapa antes de seguir em frente.
+    // TIMEOUT_PATH: meçam o tempo real de cada path e usem ~50% a mais.
+    private static final double TIMEOUT_PATH = 6.0;
+    private static final double TIMEOUT_SHOOTER = 1.5;
+    private static final double TIMEOUT_LANCAMENTO = TEMPO_LANCAMENTO + 2.5;
+    private static final double TIMEOUT_TORRE = 2.5;
 
     // ==============================
     // PATHS COM MECANISMOS
@@ -73,13 +92,13 @@ public class HiveUp2Tips extends LinearOpMode {
 
                 instant(() -> mecanismos.shooterLigar()),
 
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
-                waitUntil(() -> mecanismos.shooterNaVelocidade()),
+                esperas.esperarAte("shooter", () -> mecanismos.shooterNaVelocidade(), TIMEOUT_SHOOTER),
 
                 instant(() -> mecanismos.lancamento(TEMPO_LANCAMENTO)),
 
-                waitUntil(() -> mecanismos.lancamentoFinalizado()),
+                esperas.esperarAte("lancamento", () -> mecanismos.lancamentoFinalizado(), TIMEOUT_LANCAMENTO),
 
                 instant(() -> mecanismos.shooterDesligar())
         );
@@ -92,7 +111,7 @@ public class HiveUp2Tips extends LinearOpMode {
                 // Abaixa as duas flores
                 instant(() -> mecanismos.abaixarFlor()),
 
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Liga intake e transfer
                 instant(() -> mecanismos.intakeContinuo()),
@@ -112,15 +131,15 @@ public class HiveUp2Tips extends LinearOpMode {
 
                 instant(() -> mecanismos.shooterLigar()),
 
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 instant(() -> mecanismos.pararIntake()),
 
-                waitUntil(() -> mecanismos.shooterNaVelocidade()),
+                esperas.esperarAte("shooter", () -> mecanismos.shooterNaVelocidade(), TIMEOUT_SHOOTER),
 
                 instant(() -> mecanismos.lancamento(TEMPO_LANCAMENTO)),
 
-                waitUntil(() -> mecanismos.lancamentoFinalizado()),
+                esperas.esperarAte("lancamento", () -> mecanismos.lancamentoFinalizado(), TIMEOUT_LANCAMENTO),
 
                 instant(() -> mecanismos.shooterDesligar())
         );
@@ -132,7 +151,7 @@ public class HiveUp2Tips extends LinearOpMode {
                 instant(() -> mecanismos.intakeContinuo()),
 
                 // Executa o caminho enquanto os mecanismos funcionam
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Desliga intake e transfer ao terminar o caminho
                 instant(() -> mecanismos.pararIntake())
@@ -151,10 +170,10 @@ public class HiveUp2Tips extends LinearOpMode {
 
                 // Robô percorre o caminho de estacionamento
                 // enquanto a torre retorna ao zero
-                follow(follower, path),
+                esperas.seguir(path, TIMEOUT_PATH),
 
                 // Aguarda a torre terminar o retorno
-                waitUntil(() -> mecanismos.torreNoZero()),
+                esperas.esperarAte("torre", () -> mecanismos.torreFinalizada(), TIMEOUT_TORRE),
 
                 // Para intake e transfer
                 instant(() -> mecanismos.pararIntake())
@@ -173,7 +192,7 @@ public class HiveUp2Tips extends LinearOpMode {
                 pathComShooterEFinalizacao(path1()),
 
                 // PATH 2: SEM MECANISMOS
-                follow(follower, path2()),
+                esperas.seguir(path2(), TIMEOUT_PATH),
 
                 // PATH 3: INTAKE + TRANSFER
                 pathComIntake(path3()),
@@ -222,6 +241,9 @@ public class HiveUp2Tips extends LinearOpMode {
                 Flower1,
                 torre
         );
+
+        // Esperas com limite de tempo (timeouts)
+        esperas = new Esperas(follower, mecanismos);
 
         // Sensor de tensão: usado se o encoder do shooter falhar
         mecanismos.setSensorTensao(
@@ -278,6 +300,11 @@ public class HiveUp2Tips extends LinearOpMode {
             telemetry.addData(
                     "Lancamento finalizado",
                     mecanismos.lancamentoFinalizado()
+            );
+
+            telemetry.addData(
+                    "Ultimo timeout",
+                    mecanismos.ultimoTimeout()
             );
 
             telemetry.update();

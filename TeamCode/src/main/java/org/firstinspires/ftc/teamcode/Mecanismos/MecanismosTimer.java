@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
+import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
+
 @Config
 public class MecanismosTimer {
 
@@ -39,6 +41,12 @@ public class MecanismosTimer {
     public static double ENCODER_TEMPO_DETECCAO = 0.5;
     public static double ENCODER_VELOCIDADE_MINIMA = 40.0;
 
+    // Controle novo do shooter (FF + LQR + integral lenta + bateria).
+    // DESLIGADO até ser testado no robô (TesteShooterControle, modo 3).
+    // Mude no Dashboard ANTES de dar INIT no autônomo: a escolha é feita no init.
+    // Os ganhos ficam no Dashboard em "ShooterControlado".
+    public static boolean USAR_SHOOTER_CONTROLADO = false;
+
     // Posições dos servos das flores
     public static double FLOWER_ABAIXADA = -0.1;
     public static double FLOWER_LEVANTADA = 0.45;
@@ -46,6 +54,12 @@ public class MecanismosTimer {
     // Configurações da torre
     public static double TORRE_POWER_RETORNO = 0.35;
     public static int TORRE_TOLERANCIA = 10;
+
+    // Limites de tempo (timeouts) em segundos.
+    // Se o mecanismo não chegar no estado esperado dentro desse tempo,
+    // o código segue em frente em vez de esperar para sempre.
+    public static double TIMEOUT_VELOCIDADE_LANCAMENTO = 1.5;
+    public static double TIMEOUT_TORRE = 2.0;
 
     // ==============================
     // MOTORES E SERVOS
@@ -66,6 +80,8 @@ public class MecanismosTimer {
     private final ElapsedTime intakeTimer = new ElapsedTime();
     private final ElapsedTime shooterTimer = new ElapsedTime();
     private final ElapsedTime lancamentoTimer = new ElapsedTime();
+    private final ElapsedTime esperaVelocidadeTimer = new ElapsedTime();
+    private final ElapsedTime torreTimer = new ElapsedTime();
 
     private double lancamentoDuration;
     private double intakeDuration;
@@ -81,6 +97,9 @@ public class MecanismosTimer {
     private double potenciaSemEncoder = 0;
     private int ciclosDesdeLeituraTensao = 0;
 
+    // Controle novo (null = usando o PIDF do hub)
+    private ShooterControlado controlado = null;
+
     // ==============================
     // ESTADOS
     // ==============================
@@ -95,6 +114,9 @@ public class MecanismosTimer {
 
     private boolean torreRetornando = false;
     private boolean aguardandoVelocidadeParaLancamento = false;
+
+    // Guarda qual foi o último timeout que disparou (para a telemetria)
+    private String ultimoTimeout = "nenhum";
 
     // ==============================
     // CONSTRUTORES
@@ -201,10 +223,21 @@ public class MecanismosTimer {
     // Sem ele, o cálculo usa 12 V.
     public void setSensorTensao(VoltageSensor sensor) {
         this.sensorTensao = sensor;
+
+        // O ShooterControlado precisa do sensor de tensão, por isso nasce aqui
+        if (USAR_SHOOTER_CONTROLADO && controlado == null) {
+            controlado = new ShooterControlado(shooter, sensor);
+        }
+    }
+
+    // true se o shooter está usando o ShooterControlado
+    public boolean usandoShooterControlado() {
+        return controlado != null;
     }
 
     // true se o encoder do shooter falhou e estamos usando potência direta
     public boolean encoderShooterFalhou() {
+        if (controlado != null) return controlado.encoderFalhou();
         return encoderShooterFalhou;
     }
 
@@ -213,6 +246,16 @@ public class MecanismosTimer {
     private void comandarShooter(double velocidade) {
 
         shooterTargetVelocity = velocidade;
+
+        // Controle novo: ele cuida de tudo (inclusive da falha do encoder)
+        if (controlado != null) {
+            controlado.setAlvo(velocidade);
+
+            // Desligar vale na hora (o pararTudo() roda depois do loop,
+            // quando o update() não é mais chamado)
+            if (velocidade == 0) controlado.update();
+            return;
+        }
 
         boolean ligar = velocidade != 0;
 
@@ -298,6 +341,10 @@ public class MecanismosTimer {
     // ==============================
 
     public boolean shooterNaVelocidade() {
+
+        if (controlado != null) {
+            return controlado.pronto();
+        }
 
         // Sem encoder não dá para medir a roda: consideramos que ela está
         // pronta depois de 3 constantes de tempo (~95% da velocidade)
@@ -387,7 +434,9 @@ public class MecanismosTimer {
         lancamentoFinalizado = false;
 
         // Aguarda o shooter atingir a velocidade
+        // (no máximo TIMEOUT_VELOCIDADE_LANCAMENTO segundos)
         aguardandoVelocidadeParaLancamento = true;
+        esperaVelocidadeTimer.reset();
     }
 
     // ==============================
@@ -479,6 +528,14 @@ public class MecanismosTimer {
         torre.setPower(TORRE_POWER_RETORNO);
 
         torreRetornando = true;
+        torreTimer.reset();
+    }
+
+    // Retorna true quando o retorno da torre terminou,
+    // seja porque chegou no zero ou porque estourou o TIMEOUT_TORRE.
+    // Use este método nos autônomos para não travar esperando a torre.
+    public boolean torreFinalizada() {
+        return !torreRetornando;
     }
 
     public boolean torreNoZero() {
@@ -494,9 +551,18 @@ public class MecanismosTimer {
 
         if (!torreRetornando || torre == null) return;
 
-        if (!torre.isBusy() ||
+        boolean chegouNoZero = !torre.isBusy() ||
                 Math.abs(torre.getCurrentPosition())
-                        <= TORRE_TOLERANCIA) {
+                        <= TORRE_TOLERANCIA;
+
+        // Timeout: a torre demorou demais (ex.: presa em um cabo)
+        boolean estourouTempo = torreTimer.seconds() >= TIMEOUT_TORRE;
+
+        if (chegouNoZero || estourouTempo) {
+
+            if (!chegouNoZero) {
+                ultimoTimeout = "torre";
+            }
 
             torre.setPower(0);
 
@@ -515,7 +581,11 @@ public class MecanismosTimer {
     public void update() {
 
         // Detecta falha do encoder do shooter / corrige pela bateria
-        atualizarShooterSemEncoder();
+        if (controlado != null) {
+            controlado.update();
+        } else {
+            atualizarShooterSemEncoder();
+        }
 
         // Intake + transfer temporizados
         if (intakeAtivo &&
@@ -539,10 +609,21 @@ public class MecanismosTimer {
         }
 
         // Lançamento temporizado
-        // Aguarda o shooter atingir a velocidade antes de iniciar o lançamento
+        // Aguarda o shooter atingir a velocidade antes de iniciar o lançamento.
+        // Se passar de TIMEOUT_VELOCIDADE_LANCAMENTO, lança mesmo assim:
+        // um lançamento um pouco abaixo da velocidade ainda pode pontuar,
+        // ficar parado esperando nunca pontua.
         if (lancamentoAtivo && aguardandoVelocidadeParaLancamento) {
 
-            if (shooterNaVelocidade()) {
+            boolean naVelocidade = shooterNaVelocidade();
+            boolean estourouTempo = esperaVelocidadeTimer.seconds()
+                    >= TIMEOUT_VELOCIDADE_LANCAMENTO;
+
+            if (naVelocidade || estourouTempo) {
+
+                if (!naVelocidade) {
+                    ultimoTimeout = "shooter";
+                }
 
                 aguardandoVelocidadeParaLancamento = false;
 
@@ -583,6 +664,20 @@ public class MecanismosTimer {
 
     public boolean shooterFinalizado() {
         return shooterFinalizado;
+    }
+
+    // ==============================
+    // TIMEOUTS (TELEMETRIA)
+    // ==============================
+
+    // Nome do último timeout que disparou ("nenhum" se nenhum disparou)
+    public String ultimoTimeout() {
+        return ultimoTimeout;
+    }
+
+    // Permite que os autônomos registrem timeouts de paths e esperas
+    public void registrarTimeout(String nome) {
+        ultimoTimeout = nome;
     }
 
     // ==============================

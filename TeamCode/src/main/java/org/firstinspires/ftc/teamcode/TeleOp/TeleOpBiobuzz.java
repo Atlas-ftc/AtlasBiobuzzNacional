@@ -16,6 +16,12 @@ import com.qualcomm.robotcore.hardware.Servo;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.Subsistemas.ShooterControlado;
+import org.firstinspires.ftc.teamcode.pedro.Constants;
+
+import com.pedropathing.revhub.localizers.PinpointConfig;
+
+import java.util.OptionalDouble;
 
 @Config
 @TeleOp(name = "TeleOpBiobuzz", group = "TeleOp")
@@ -155,6 +161,16 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // =====================================================
 
  public static double SHOOTER_VELOCITY = 1170.0;
+
+ // Velocidades do shooter por botão do gamepad2 (ticks/s).
+ // Y: posição do teste de 08-09/12. Faixa boa (velocidade REAL) ~1133-1184;
+ //    o meio é ~1158. O PIDF do hub roda ~16 ticks/s ACIMA do alvo, então
+ //    alvo 1145 -> real ~1161. (Antes: 1170 -> real ~1186, na borda de cima.)
+ //    Se usar o ShooterControlado (sem esse desvio), use ~1158.
+ // X/B: outra posição, ainda sem dados. Mantido em 1190 até o
+ //    TesteTabelaShooter medir a faixa boa dessa distância.
+ public static double VELOCIDADE_Y = 1145.0;
+ public static double VELOCIDADE_XB = 1190.0;
  public static double INTAKE_VELOCITY = 0.7;
 
  public static double P = 121.0;
@@ -164,7 +180,20 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  private PIDFCoefficients pidf;
 
+ // Últimos valores enviados ao hub (NaN = ainda não enviou)
+ private double pidfEnviadoP = Double.NaN;
+ private double pidfEnviadoI = Double.NaN;
+ private double pidfEnviadoD = Double.NaN;
+ private double pidfEnviadoF = Double.NaN;
+
  private double shooterTargetVelocity = 0.0;
+
+ // Controle novo do shooter (FF + LQR + integral lenta + bateria).
+ // DESLIGADO até ser testado no robô (TesteShooterControle, modo 3).
+ // Mude no Dashboard ANTES de dar INIT: a escolha é feita no init.
+ public static boolean USAR_SHOOTER_CONTROLADO = false;
+
+ private ShooterControlado controlado = null;   // null = PIDF do hub
 
  // =====================================================
  // INICIO
@@ -210,13 +239,45 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
+  if (USAR_SHOOTER_CONTROLADO) {
+   controlado = new ShooterControlado(
+           shooter, hardwareMap.voltageSensor.iterator().next());
+  }
+
+  // O Pinpoint "esquece" a configuração quando o robô é desligado.
+  // No autônomo o Pedro configura; aqui no TeleOp fazíamos isso só por
+  // sorte (dependia do autônomo ter rodado antes sem desligar o robô).
+  configurarPinpoint();
+
   pinpoint.update();
 
-  telemetry.addLine("Field-centric + PID Heading");
-  telemetry.addLine("Turret com zero dinamico");
-  telemetry.addLine("Desenrolamento automatico");
-  telemetry.addLine("Aguardando inicio...");
-  telemetry.update();
+  // Durante o INIT mostra o estado do Pinpoint para a equipe conferir
+  // ANTES de começar a partida.
+  while (opModeInInit()) {
+
+   pinpoint.update();
+
+   telemetry.addLine("Field-centric + PID Heading");
+   telemetry.addLine("Turret com zero dinamico");
+   telemetry.addLine("Desenrolamento automatico");
+
+   boolean pinpointOk =
+           pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+
+   telemetry.addData("Pinpoint", pinpoint.getDeviceStatus());
+   if (!pinpointOk) {
+    telemetry.addLine("ATENCAO: Pinpoint NAO esta READY! Confira cabos/pods e reinicie.");
+   }
+   telemetry.addData("Heading", "%.1f deg", getHeading());
+   telemetry.addData("Posicao X / Y", "%.1f / %.1f in",
+           pinpoint.getPosX(DistanceUnit.INCH),
+           pinpoint.getPosY(DistanceUnit.INCH));
+   telemetry.addData("Offsets X / Y", "%.3f / %.3f in",
+           pinpoint.getXOffset(DistanceUnit.INCH),
+           pinpoint.getYOffset(DistanceUnit.INCH));
+   telemetry.addLine("Aguardando inicio...");
+   telemetry.update();
+  }
 
   waitForStart();
 
@@ -327,6 +388,42 @@ public class TeleOpBiobuzz extends LinearOpMode {
   shooter.setPower(0);
   intake.setPower(0);
   transfer.setPower(0);
+ }
+
+ // =====================================================
+ // CONFIGURACAO DO PINPOINT
+ // =====================================================
+ //
+ // Usa os MESMOS valores do pedro/Constants (uma fonte só de verdade):
+ // offsets dos pods, tipo de pod e direção dos encoders.
+ //
+ // De propósito NÃO chama resetPosAndIMU() nem recalibrateIMU():
+ // o TeleOp precisa continuar com a posição e o heading que o autônomo
+ // deixou. O heading vem do giroscópio do próprio Pinpoint; os pods
+ // só afetam X e Y (que aqui são usados só na telemetria).
+
+ private void configurarPinpoint() {
+
+  PinpointConfig cfg = Constants.localizerConfig;
+
+  pinpoint.setOffsets(
+          cfg.xPodOffset.get(),
+          cfg.yPodOffset.get(),
+          cfg.offsetUnits.get());
+
+  OptionalDouble ticksPorUnidade = cfg.ticksPerUnit.get();
+
+  if (ticksPorUnidade != null && ticksPorUnidade.isPresent()) {
+   pinpoint.setEncoderResolution(
+           ticksPorUnidade.getAsDouble(),
+           cfg.encoderResolutionUnit.get());
+  } else {
+   pinpoint.setEncoderResolution(cfg.podType.get());
+  }
+
+  pinpoint.setEncoderDirections(
+          cfg.xPodDirection.get(),
+          cfg.yPodDirection.get());
  }
 
  // =====================================================
@@ -578,17 +675,17 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
    turretPresetOffset = TURRET_DPAD_UP;
    selectedTurretPreset = "D-pad cima (180 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadLeft) {
 
    turretPresetOffset = TURRET_DPAD_LEFT;
    selectedTurretPreset = "D-pad esquerda (+150 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (dpadRight) {
 
    turretPresetOffset = TURRET_DPAD_RIGHT;
    selectedTurretPreset = "D-pad direita (-150 graus)";
-   shooter.setVelocity(SHOOTER_VELOCITY);
+   if (controlado == null) shooter.setVelocity(SHOOTER_VELOCITY);
   } else if (gamepad2.x) {
 
    turretPresetOffset = TURRET_ANGLE_X;
@@ -1025,6 +1122,11 @@ public class TeleOpBiobuzz extends LinearOpMode {
   telemetry.addData("Velocidade atual", "%.1f ticks/s", velocidadeAtual);
   telemetry.addData("Erro shooter", "%.1f ticks/s", erroShooter);
   telemetry.addData("PIDF P/I/D/F", "%.2f / %.2f / %.2f / %.2f", P, I, D, F);
+  telemetry.addData("Shooter controlado", controlado != null);
+  if (controlado != null) {
+   telemetry.addData("Integral lenta", "%.4f", controlado.getIntegral());
+   telemetry.addData("Encoder shooter falhou", controlado.encoderFalhou());
+  }
 
   telemetry.update();
 
@@ -1107,6 +1209,29 @@ public class TeleOpBiobuzz extends LinearOpMode {
  }
 
  // =====================================================
+ // PIDF DO SHOOTER (só envia quando muda)
+ // =====================================================
+
+ private void aplicarPidfSeMudou() {
+
+  if (P == pidfEnviadoP && I == pidfEnviadoI
+          && D == pidfEnviadoD && F == pidfEnviadoF) {
+   return;
+  }
+
+  pidf = new PIDFCoefficients(P, I, D, F);
+
+  shooter.setPIDFCoefficients(
+          DcMotor.RunMode.RUN_USING_ENCODER,
+          pidf);
+
+  pidfEnviadoP = P;
+  pidfEnviadoI = I;
+  pidfEnviadoD = D;
+  pidfEnviadoF = F;
+ }
+
+ // =====================================================
  // INTAKE, TRANSFER E SHOOTER
  // =====================================================
 
@@ -1121,23 +1246,30 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
   if (gamepad2.y) {
 
-   shooterTargetVelocity = 1170.0;
+   shooterTargetVelocity = VELOCIDADE_Y;
 
   } else if (gamepad2.x || gamepad2.b) {
 
-   shooterTargetVelocity = 1190.0;
+   shooterTargetVelocity = VELOCIDADE_XB;
   }
 
-  pidf = new PIDFCoefficients(P, I, D, F);
+  // Antes o PIDF era enviado ao hub em TODO ciclo, o que gasta tempo de
+  // comunicação. Agora só é enviado quando P, I, D ou F mudam (Dashboard).
+  if (controlado != null) {
 
-  shooter.setPIDFCoefficients(
-          DcMotor.RunMode.RUN_USING_ENCODER,
-          pidf);
+   // Controle novo: calcula a potência a cada ciclo
+   controlado.setAlvo(shooterEnabled ? shooterTargetVelocity : 0.0);
+   controlado.update();
 
-  if (shooterEnabled) {
-   shooter.setVelocity(shooterTargetVelocity);
   } else {
-   shooter.setVelocity(0.0);
+
+   aplicarPidfSeMudou();
+
+   if (shooterEnabled) {
+    shooter.setVelocity(shooterTargetVelocity);
+   } else {
+    shooter.setVelocity(0.0);
+   }
   }
 
   if (intakeEnabled) {
