@@ -64,7 +64,7 @@ public class TesteShooterControle extends LinearOpMode {
     public static double TAU = 0.786;
 
     // ---------- alvo ----------
-    public static double ALVO = 1170;
+    public static double ALVO = 1150;
 
     // ---------- modo 0: PIDF do hub (valores atuais do TeleOp) ----------
     public static double HUB_P = 121, HUB_I = 0.1, HUB_D = 123, HUB_F = 15;

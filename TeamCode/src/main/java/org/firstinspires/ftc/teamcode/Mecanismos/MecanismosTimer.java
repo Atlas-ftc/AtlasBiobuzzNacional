@@ -20,7 +20,8 @@ public class MecanismosTimer {
     public static double INTAKE_POWER = 0.7;
     public static double TRANSFER_POWER = 1.0;
 
-    public static double SHOOTER_VELOCITY = 1180.0;
+    // 1150 em todos os lançamentos (antes 1180); posições do autônomo ainda sem dados
+    public static double SHOOTER_VELOCITY = 1150.0;
     public static double SHOOTER_TOLERANCE = 30.0;
 
     public static double P = 123.0;

@@ -71,7 +71,7 @@ public class TesteTabelaShooter extends LinearOpMode {
     public static double INICIO_Y = 132.3681;
     public static double INICIO_H = 270;
 
-    public static double VELOCIDADE_INICIAL = 1145;
+    public static double VELOCIDADE_INICIAL = 1150;
     public static double POTENCIA_ANDAR = 0.4;
     public static double INTAKE_POT = 0.7;
 

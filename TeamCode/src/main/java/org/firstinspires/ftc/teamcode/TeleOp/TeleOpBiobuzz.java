@@ -163,17 +163,18 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  // Velocidade dos presets do "D-pad" (LB, RB e LT do gamepad2: torre virada
  // para trás/lados). Quem manda no shooter é só o intake().
- public static double SHOOTER_VELOCITY = 1170.0;
+ public static double SHOOTER_VELOCITY = 1150.0;
 
  // Velocidades do shooter por botão do gamepad2 (ticks/s).
  // Y: posição do teste de 08-09/12. Faixa boa (velocidade REAL) ~1133-1184;
  //    o meio é ~1158. O PIDF do hub roda ~16 ticks/s ACIMA do alvo, então
- //    alvo 1140 -> real ~1156. (Antes: 1170 -> real ~1186, na borda de cima.)
+ //    alvo 1150 -> real ~1166. (Antes: 1170 -> real ~1186, na borda de cima.)
  //    Se usar o ShooterControlado (sem esse desvio), use ~1158.
- // X/B: outra posição, ainda sem dados. Mantido em 1190 até o
- //    TesteTabelaShooter medir a faixa boa dessa distância.
- public static double VELOCIDADE_Y = 1140.0;
- public static double VELOCIDADE_XB = 1190.0;
+ // X/B e D-pad: outras posições, ainda sem dados. Usam 1150 (decisão da
+ //    equipe em 14/12, antes 1190 e 1170) até o TesteTabelaShooter medir a
+ //    faixa boa de cada distância.
+ public static double VELOCIDADE_Y = 1150.0;
+ public static double VELOCIDADE_XB = 1150.0;
  public static double INTAKE_VELOCITY = 0.7;
 
  public static double P = 121.0;
