@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -165,11 +166,11 @@ public class TeleOpBiobuzz extends LinearOpMode {
  // Velocidades do shooter por botão do gamepad2 (ticks/s).
  // Y: posição do teste de 08-09/12. Faixa boa (velocidade REAL) ~1133-1184;
  //    o meio é ~1158. O PIDF do hub roda ~16 ticks/s ACIMA do alvo, então
- //    alvo 1145 -> real ~1161. (Antes: 1170 -> real ~1186, na borda de cima.)
+ //    alvo 1140 -> real ~1156. (Antes: 1170 -> real ~1186, na borda de cima.)
  //    Se usar o ShooterControlado (sem esse desvio), use ~1158.
  // X/B: outra posição, ainda sem dados. Mantido em 1190 até o
  //    TesteTabelaShooter medir a faixa boa dessa distância.
- public static double VELOCIDADE_Y = 1145.0;
+ public static double VELOCIDADE_Y = 1140.0;
  public static double VELOCIDADE_XB = 1190.0;
  public static double INTAKE_VELOCITY = 0.7;
 
@@ -179,6 +180,22 @@ public class TeleOpBiobuzz extends LinearOpMode {
  public static double F = 15.0;
 
  private PIDFCoefficients pidf;
+
+ // Compensação de bateria do shooter (PIDF do hub).
+ // O F é a parte "feedforward": a potência que mantém a roda girando. Potência
+ // vira TENSÃO multiplicando pela bateria, então com bateria fraca o mesmo F
+ // dá menos tensão, a roda cai, e só o P/I corrigem (com atraso, e a roda
+ // demora mais para voltar depois de cada bola). Aqui o F enviado ao hub vira
+ // F x 12 / tensão: a mesma tensão no motor com qualquer bateria.
+ // Só reenvia ao hub quando o F muda mais que F_MUDANCA_MINIMA.
+ public static boolean COMPENSAR_BATERIA_SHOOTER = true;
+ public static double TENSAO_NOMINAL_SHOOTER = 12.0;
+ public static double FATOR_BATERIA_MAX_SHOOTER = 1.3;
+ public static double F_MUDANCA_MINIMA = 0.1;
+ private VoltageSensor sensorBateria = null;
+ private double tensaoShooter = 12.0;
+ private int ciclosShooter = 0;
+ private double fEnviadoAoHub = Double.NaN;
 
  // Últimos valores enviados ao hub (NaN = ainda não enviou)
  private double pidfEnviadoP = Double.NaN;
@@ -1122,6 +1139,7 @@ public class TeleOpBiobuzz extends LinearOpMode {
   telemetry.addData("Velocidade atual", "%.1f ticks/s", velocidadeAtual);
   telemetry.addData("Erro shooter", "%.1f ticks/s", erroShooter);
   telemetry.addData("PIDF P/I/D/F", "%.2f / %.2f / %.2f / %.2f", P, I, D, F);
+  telemetry.addData("Bateria / F enviado", "%.2f V / %.2f", tensaoShooter, fEnviadoAoHub);
   telemetry.addData("Shooter controlado", controlado != null);
   if (controlado != null) {
    telemetry.addData("Integral lenta", "%.4f", controlado.getIntegral());
@@ -1169,6 +1187,8 @@ public class TeleOpBiobuzz extends LinearOpMode {
   packet.put("Shooter velocidade atual", velocidadeAtual);
   packet.put("Shooter velocidade desejada", shooterTargetVelocity);
   packet.put("Shooter erro", erroShooter);
+  packet.put("Shooter bateria V", tensaoShooter);
+  packet.put("Shooter F enviado", fEnviadoAoHub);
 
   dashboard.sendTelemetryPacket(packet);
  }
@@ -1214,12 +1234,32 @@ public class TeleOpBiobuzz extends LinearOpMode {
 
  private void aplicarPidfSeMudou() {
 
+  // bateria: lida a cada 10 ciclos e filtrada (cai por instantes a cada bola)
+  if (sensorBateria == null) {
+   sensorBateria = hardwareMap.voltageSensor.iterator().next();
+   tensaoShooter = sensorBateria.getVoltage();
+  }
+  if (++ciclosShooter % 10 == 0) {
+   double v = sensorBateria.getVoltage();
+   if (v > 6.0) tensaoShooter = 0.8 * tensaoShooter + 0.2 * v;
+  }
+
+  double fDesejado = F;
+  if (COMPENSAR_BATERIA_SHOOTER && tensaoShooter > 6.0) {
+   fDesejado = F * Math.min(FATOR_BATERIA_MAX_SHOOTER,
+           TENSAO_NOMINAL_SHOOTER / tensaoShooter);
+  }
+
+  boolean fMudou = Double.isNaN(fEnviadoAoHub)
+          || Math.abs(fDesejado - fEnviadoAoHub) > F_MUDANCA_MINIMA;
+
   if (P == pidfEnviadoP && I == pidfEnviadoI
-          && D == pidfEnviadoD && F == pidfEnviadoF) {
+          && D == pidfEnviadoD && F == pidfEnviadoF && !fMudou) {
    return;
   }
 
-  pidf = new PIDFCoefficients(P, I, D, F);
+  pidf = new PIDFCoefficients(P, I, D, fDesejado);
+  fEnviadoAoHub = fDesejado;
 
   shooter.setPIDFCoefficients(
           DcMotor.RunMode.RUN_USING_ENCODER,
